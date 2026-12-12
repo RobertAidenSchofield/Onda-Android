@@ -212,15 +212,3 @@ pre {
   scrollbar-width: none;
   /* Firefox */
 }
-
-/* Onda tvOS-inspired Liquid Glass top pill bar & focus feel */
-[data-ui="top-bar"] [data-ui="nav-item"][aria-current="page"] {
-  background: rgba(255, 255, 255, 0.94);
-  color: #0b0c12;
-  font-weight: 600;
-}
-
-[data-tv] [data-ui="top-bar"] [data-ui="nav-item"]:focus-visible {
-  transform: scale(1.04);
-  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
-}

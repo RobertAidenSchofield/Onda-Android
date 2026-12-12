@@ -6,8 +6,10 @@ import {
   BiCog,
   BiHistory,
   BiMicrophone,
+  BiPlay,
   BiPlayCircle,
   BiSearch,
+  BiTv,
   BiX,
 } from 'react-icons/bi';
 import { Button, IconButton } from '@aiostreams/ui/button';
@@ -51,8 +53,22 @@ import {
   useDiscoverSearch,
   type DiscoverHit,
 } from '@/features/search/tmdb-search';
+import { useIptvStore } from '@/features/live-tv/iptv-store';
 
 const SUGGESTIONS = 5;
+
+type SearchFilter = 'all' | 'movies' | 'shows' | 'channels';
+
+const FILTER_OPTIONS: { id: SearchFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'movies', label: 'Movies' },
+  { id: 'shows', label: 'Shows' },
+  { id: 'channels', label: 'Live TV' },
+];
+
+function normQuery(text: string): string {
+  return nameWords(text).join(' ');
+}
 
 function nameWords(text: string): string[] {
   return (
@@ -75,6 +91,8 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
   const link = React.useMemo(() => parseLink(typed), [typed]);
   const query = link ? '' : typed === chosen ? typed : debounced;
   const [combine] = useSetting(settings.interface.combineSearch);
+  const [filter, setFilter] = React.useState<SearchFilter>('all');
+  const iptv = useIptvStore();
   // One search per kind, so neither fills the other's result limit.
   const mixed = useSearch(query, 'Movie,Series', combine);
   const movies = useSearch(query, 'Movie', !combine);
@@ -153,6 +171,17 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
   const channelItems = channels.isPlaceholderData
     ? []
     : (channels.data?.Items ?? []);
+  const iptvChannels = React.useMemo(() => {
+    if (!searching) return [];
+    const q = query.toLowerCase();
+    return iptv.channels
+      .filter(
+        (ch) =>
+          ch.name.toLowerCase().includes(q) ||
+          ch.group.toLowerCase().includes(q)
+      )
+      .slice(0, 20);
+  }, [searching, query, iptv.channels]);
   const serverTitles = React.useMemo(
     () => (combine ? (mixed.data?.Items ?? []) : [...movieItems, ...showItems]),
     [combine, mixed.data?.Items, movieItems, showItems]
@@ -160,19 +189,71 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
   // Apple Onda global discovery: find titles not on the server via TMDB/Cinemeta
   // and pack their IDs so clicking them resolves metadata and fetches stream links.
   const discover = useDiscoverSearch(query, serverTitles, searching && !stock);
+
+  const wantMovies = filter === 'all' || filter === 'movies';
+  const wantShows = filter === 'all' || filter === 'shows';
+  const wantChannels = filter === 'all' || filter === 'channels';
+
+  const filteredServerTitles = React.useMemo(
+    () =>
+      serverTitles.filter((item) => {
+        if (item.Type === 'Movie') return wantMovies;
+        if (item.Type === 'Series') return wantShows;
+        return filter === 'all';
+      }),
+    [serverTitles, wantMovies, wantShows, filter]
+  );
+  const filteredDiscoveries = React.useMemo(
+    () =>
+      discover.discoveries.filter((hit) =>
+        hit.kind === 'series' ? wantShows : wantMovies
+      ),
+    [discover.discoveries, wantMovies, wantShows]
+  );
+
+  // tvOS Onda "Top Result": exact normalized title match promoted above the grid.
+  const qNorm = React.useMemo(() => normQuery(query), [query]);
+  const topServer = React.useMemo(
+    () =>
+      qNorm
+        ? filteredServerTitles.find((item) => normQuery(item.Name ?? '') === qNorm)
+        : undefined,
+    [filteredServerTitles, qNorm]
+  );
+  const topDiscovery = React.useMemo(
+    () =>
+      !topServer && qNorm
+        ? filteredDiscoveries.find((hit) => normQuery(hit.title) === qNorm)
+        : undefined,
+    [topServer, filteredDiscoveries, qNorm]
+  );
+
+  const gridServerTitles = React.useMemo(
+    () =>
+      topServer
+        ? filteredServerTitles.filter((i) => i.Id !== topServer.Id)
+        : filteredServerTitles,
+    [filteredServerTitles, topServer]
+  );
+  const gridDiscoveries = React.useMemo(
+    () =>
+      topDiscovery
+        ? filteredDiscoveries.filter((h) => h.packedId !== topDiscovery.packedId)
+        : filteredDiscoveries,
+    [filteredDiscoveries, topDiscovery]
+  );
+
   const loading =
     (combine ? mixed.isLoading : moviesLoading || showsLoading) ||
     people.isLoading ||
     people.isPlaceholderData ||
     discover.isLoading;
   const found =
-    (combine
-      ? !!mixed.data?.Items?.length || !!named.length
-      : !!movieItems.length || !!showItems.length || !!named.length) ||
-    !!channelItems.length ||
-    !!collectionItems.length ||
-    !!episodeItems.length ||
-    !!discover.discoveries.length;
+    !!filteredServerTitles.length ||
+    !!filteredDiscoveries.length ||
+    (filter === 'all' &&
+      (!!named.length || !!collectionItems.length || !!episodeItems.length)) ||
+    (wantChannels && (!!channelItems.length || !!iptvChannels.length));
 
   return (
     <PageBody>
@@ -280,33 +361,155 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
             if ((e.target as HTMLElement).closest('a')) history.add(query);
           }}
         >
+          {/* Onda tvOS filter chips */}
+          <div className="flex flex-wrap gap-2">
+            {FILTER_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setFilter(opt.id)}
+                className={cn(
+                  'rounded-full px-4 py-1.5 text-sm font-medium transition-colors',
+                  filter === opt.id
+                    ? 'bg-white text-black'
+                    : 'bg-white/[0.08] text-white/80 hover:bg-white/[0.15]'
+                )}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
           <CardPreviewHost>
-            {peopleFirst && peopleRow}
-            {combine ? (
-              <MixedGrid
-                items={mixed.data?.Items ?? []}
-                client={client}
-                loading={mixed.isLoading}
-              />
-            ) : (
-              <>
-                <ResultRow
-                  id="search:movies"
-                  title={t`Movies`}
-                  items={movieItems}
-                  loading={moviesLoading}
-                  client={client}
-                />
-                <ResultRow
-                  id="search:shows"
-                  title={t`Shows`}
-                  items={showItems}
-                  loading={showsLoading}
-                  client={client}
-                />
-              </>
+            {/* Onda tvOS Top Result wide hero card */}
+            {topServer && (
+              <section className="space-y-3">
+                <h2 className="text-lg font-bold">Top Result</h2>
+                <button
+                  type="button"
+                  onClick={() => navigate(itemPath(topServer))}
+                  className="flex w-full max-w-xl items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.05] p-3 text-left transition-colors hover:border-white/25 hover:bg-white/[0.09] focus-visible:border-white/60 focus-visible:outline-none"
+                >
+                  <div className="h-28 w-20 flex-none overflow-hidden rounded-xl bg-white/[0.06]">
+                    {cardImages(client, topServer, 'poster', { maxWidth: 200 })[0] && (
+                      <img
+                        src={cardImages(client, topServer, 'poster', { maxWidth: 200 })[0]}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="truncate text-lg font-bold text-white">
+                      {topServer.Name}
+                    </p>
+                    <p className="text-sm text-[--muted]">
+                      {itemSubtitle(topServer)}
+                    </p>
+                    {topServer.Overview && (
+                      <p className="line-clamp-2 text-xs text-white/70">
+                        {topServer.Overview}
+                      </p>
+                    )}
+                  </div>
+                </button>
+              </section>
             )}
-            {!!collectionItems.length && (
+            {topDiscovery && (
+              <section className="space-y-3">
+                <h2 className="text-lg font-bold">Top Result</h2>
+                <button
+                  type="button"
+                  onClick={() => navigate(to.item(topDiscovery.packedId))}
+                  className="flex w-full max-w-xl items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.05] p-3 text-left transition-colors hover:border-white/25 hover:bg-white/[0.09] focus-visible:border-white/60 focus-visible:outline-none"
+                >
+                  <div className="h-28 w-20 flex-none overflow-hidden rounded-xl bg-white/[0.06]">
+                    {topDiscovery.posterUrl && (
+                      <img
+                        src={topDiscovery.posterUrl}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="truncate text-lg font-bold text-white">
+                      {topDiscovery.title}
+                    </p>
+                    <p className="text-sm text-[--muted]">
+                      {[
+                        topDiscovery.year ? String(topDiscovery.year) : null,
+                        topDiscovery.kind === 'series' ? 'Series' : 'Movie',
+                        topDiscovery.rating ? `★ ${topDiscovery.rating}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' • ')}
+                    </p>
+                    {topDiscovery.overview && (
+                      <p className="line-clamp-2 text-xs text-white/70">
+                        {topDiscovery.overview}
+                      </p>
+                    )}
+                  </div>
+                </button>
+              </section>
+            )}
+
+            {filter === 'all' && peopleFirst && peopleRow}
+
+            {/* Unified Movies & Shows grid (server hits + TMDB/Cinemeta discoveries) */}
+            {(wantMovies || wantShows) &&
+              (gridServerTitles.length > 0 || gridDiscoveries.length > 0) && (
+                <section className="space-y-3">
+                  <h2 className="text-lg font-bold">
+                    {filter === 'movies'
+                      ? 'Movies'
+                      : filter === 'shows'
+                        ? 'Shows'
+                        : 'Movies & Shows'}
+                  </h2>
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                    {gridServerTitles.map((item) => (
+                      <ItemMenu key={item.Id} item={item}>
+                        <PosterCard
+                          href={href(itemPath(item))}
+                          shape="poster"
+                          image={(width) =>
+                            cardImages(client, item, 'poster', { maxWidth: width })
+                          }
+                          animated={animatedPosterOf(item)}
+                          title={item.Name ?? ''}
+                          subtitle={itemSubtitle(item)}
+                          itemType={item.Type}
+                          watched={item.UserData?.Played}
+                          favourite={item.UserData?.IsFavorite}
+                          unwatched={item.UserData?.UnplayedItemCount ?? undefined}
+                          progress={progressOf(item)}
+                        />
+                      </ItemMenu>
+                    ))}
+                    {gridDiscoveries.map((hit) => (
+                      <PosterCard
+                        key={hit.packedId}
+                        href={href(to.item(hit.packedId))}
+                        shape="poster"
+                        image={() => (hit.posterUrl ? [hit.posterUrl] : [])}
+                        title={hit.title}
+                        subtitle={[
+                          hit.year ? String(hit.year) : null,
+                          hit.kind === 'series' ? 'Series' : 'Movie',
+                          hit.rating ? `★ ${hit.rating}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' • ')}
+                        itemType={hit.kind === 'series' ? 'Series' : 'Movie'}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+            {filter === 'all' && !!collectionItems.length && (
               <ResultRow
                 id="search:collections"
                 title={t`Collections`}
@@ -315,7 +518,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
                 client={client}
               />
             )}
-            {!!episodeItems.length && (
+            {filter === 'all' && !!episodeItems.length && (
               <ResultRow
                 id="search:episodes"
                 title={t`Episodes`}
@@ -324,18 +527,50 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
                 client={client}
               />
             )}
-            {!peopleFirst && peopleRow}
-            {(discover.discoveries.length > 0 || discover.isLoading) && (
-              <DiscoverRow
-                hits={discover.discoveries}
-                loading={discover.isLoading}
-              />
-            )}
-            {live && (
+            {filter === 'all' && !peopleFirst && peopleRow}
+
+            {wantChannels && live && channelItems.length > 0 && (
               <ChannelRow
                 items={channelItems}
                 loading={channels.isLoading || channels.isPlaceholderData}
               />
+            )}
+            {wantChannels && iptvChannels.length > 0 && (
+              <section className="space-y-3">
+                <h2 className="text-lg font-bold">IPTV Channels</h2>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {iptvChannels.map((ch) => (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => navigate(to.link(ch.url))}
+                      className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.04] p-3 text-left transition-colors hover:border-white/20 hover:bg-white/[0.08]"
+                    >
+                      <div className="flex h-10 w-10 flex-none items-center justify-center overflow-hidden rounded-lg bg-black/40">
+                        {ch.logo ? (
+                          <img
+                            src={ch.logo}
+                            alt=""
+                            loading="lazy"
+                            className="h-full w-full object-contain p-1"
+                          />
+                        ) : (
+                          <BiTv className="text-xl text-white/50" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-white">
+                          {ch.name}
+                        </p>
+                        <p className="truncate text-xs text-[--muted]">
+                          {ch.group}
+                        </p>
+                      </div>
+                      <BiPlay className="flex-none text-2xl text-white/50" />
+                    </button>
+                  ))}
+                </div>
+              </section>
             )}
           </CardPreviewHost>
         </div>
