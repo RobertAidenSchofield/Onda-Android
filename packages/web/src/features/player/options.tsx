@@ -763,7 +763,7 @@ export function OptionButtons({
         />
       )}
       {player.fit && <FitButton notice={notice} />}
-      {onParty && (
+      {false && onParty && (
         <ControlButton
           name="party"
           label={

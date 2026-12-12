@@ -27,11 +27,12 @@ export interface ChannelGroup {
 const CHANNEL_PAGE = 100;
 const RECENT_MAX = 30;
 
-/** The server has channels, and the user keeps them in the navigation or, with `home`, on home too. */
+/** Live TV is always reachable in navigation unless turned off; the home rail shows once the server lists channels. */
 export function useLiveTvShown(home = false): boolean {
   const view = useLiveTvView();
   const [place] = useSetting(settings.interface.liveTv);
-  return !!view.data && (place === 'home' || (!home && place === 'nav'));
+  if (home) return !!view.data && place === 'home';
+  return place !== 'off';
 }
 
 /** Channels played on this device, newest first, by user. */

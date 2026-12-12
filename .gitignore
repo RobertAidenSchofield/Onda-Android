@@ -7,6 +7,8 @@ out/
 next-env.d.ts
 .wrangler/
 .env
+.env.local
+.env.*.local
 metadata.json
 data/
 testing/

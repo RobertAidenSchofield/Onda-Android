@@ -9,7 +9,6 @@ import {
 import {
   BiCalendar,
   BiTv,
-  BiGroup,
   BiDownload,
   BiCompass,
   BiHeart,
@@ -64,10 +63,7 @@ import { GlideLayers } from './glide-layers';
 import { UpdatePrompt } from './update-prompt';
 import { UsageStats } from './usage-stats';
 import { usageStatsOffered } from '@/lib/usage-stats';
-import { PartyHost } from '@/features/party/party-host';
-import { openPartySheet } from '@/features/party/sheet-state';
 import { openPlaylists, PlaylistsHost } from '@/features/playlists/playlists';
-import { useParty } from '@/lib/party/party';
 import { useTrailerCovers } from '@/features/trailers/preview';
 import { PageStack } from './page-stack';
 import { ArtWash } from './art-wash';
@@ -202,7 +198,7 @@ export function WebLayout() {
     : null;
   const sports: SidebarItem = {
     id: 'sports',
-    name: t`Sports`,
+    name: 'Match Scores',
     iconType: BiTrophy,
     isCurrent: pathname.startsWith('/sports'),
     onClick: () => navigate(to.sports),
@@ -213,13 +209,6 @@ export function WebLayout() {
     iconType: BiCalendar,
     isCurrent: pathname.startsWith('/calendar'),
     onClick: () => navigate(to.calendar()),
-  };
-  const inParty = !!useParty();
-  const together: SidebarItem = {
-    id: 'party',
-    name: inParty ? t`Watch party` : t`Watch together`,
-    iconType: BiGroup,
-    onClick: () => openPartySheet(),
   };
   const playlists: SidebarItem = {
     id: 'playlists',
@@ -262,7 +251,6 @@ export function WebLayout() {
     calendar,
     activity,
     playlists,
-    together,
     ...(downloads ? [downloads] : []),
   ];
 
@@ -432,7 +420,6 @@ export function WebLayout() {
                 activity,
                 calendar,
                 playlists,
-                together,
                 ...items.filter(onBar),
               ]}
               menuItems={several ? [settingsItem, switchItem] : [settingsItem]}
@@ -463,7 +450,6 @@ export function WebLayout() {
             mini={playback.mini}
           />
         ))}
-      <PartyHost />
       <RemoteSheet />
     </>
   );

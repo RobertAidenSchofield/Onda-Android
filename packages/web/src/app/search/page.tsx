@@ -47,6 +47,10 @@ import { MediaRow } from '@/components/media/media-row';
 import { PosterCard } from '@/components/media/cards';
 import { ItemMenu } from '@/components/media/item-menu';
 import { PeopleRow } from '@/components/media/people';
+import {
+  useDiscoverSearch,
+  type DiscoverHit,
+} from '@/features/search/tmdb-search';
 
 const SUGGESTIONS = 5;
 
@@ -149,17 +153,26 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
   const channelItems = channels.isPlaceholderData
     ? []
     : (channels.data?.Items ?? []);
+  const serverTitles = React.useMemo(
+    () => (combine ? (mixed.data?.Items ?? []) : [...movieItems, ...showItems]),
+    [combine, mixed.data?.Items, movieItems, showItems]
+  );
+  // Apple Onda global discovery: find titles not on the server via TMDB/Cinemeta
+  // and pack their IDs so clicking them resolves metadata and fetches stream links.
+  const discover = useDiscoverSearch(query, serverTitles, searching && !stock);
   const loading =
     (combine ? mixed.isLoading : moviesLoading || showsLoading) ||
     people.isLoading ||
-    people.isPlaceholderData;
+    people.isPlaceholderData ||
+    discover.isLoading;
   const found =
     (combine
       ? !!mixed.data?.Items?.length || !!named.length
       : !!movieItems.length || !!showItems.length || !!named.length) ||
     !!channelItems.length ||
     !!collectionItems.length ||
-    !!episodeItems.length;
+    !!episodeItems.length ||
+    !!discover.discoveries.length;
 
   return (
     <PageBody>
@@ -312,6 +325,12 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
               />
             )}
             {!peopleFirst && peopleRow}
+            {(discover.discoveries.length > 0 || discover.isLoading) && (
+              <DiscoverRow
+                hits={discover.discoveries}
+                loading={discover.isLoading}
+              />
+            )}
             {live && (
               <ChannelRow
                 items={channelItems}
@@ -481,6 +500,41 @@ function ResultRow({
             progress={progressOf(item)}
           />
         </ItemMenu>
+      ))}
+    </MediaRow>
+  );
+}
+
+function DiscoverRow({
+  hits,
+  loading,
+}: {
+  hits: DiscoverHit[];
+  loading: boolean;
+}) {
+  return (
+    <MediaRow
+      id="search:discover"
+      title="Discover & Fetch Links"
+      shape="poster"
+      loading={loading}
+    >
+      {hits.map((hit) => (
+        <PosterCard
+          key={hit.packedId}
+          href={href(to.item(hit.packedId))}
+          shape="poster"
+          image={() => (hit.posterUrl ? [hit.posterUrl] : [])}
+          title={hit.title}
+          subtitle={[
+            hit.year ? String(hit.year) : null,
+            hit.kind === 'series' ? 'Series' : 'Movie',
+            hit.rating ? `★ ${hit.rating}` : null,
+          ]
+            .filter(Boolean)
+            .join(' • ')}
+          itemType={hit.kind === 'series' ? 'Series' : 'Movie'}
+        />
       ))}
     </MediaRow>
   );

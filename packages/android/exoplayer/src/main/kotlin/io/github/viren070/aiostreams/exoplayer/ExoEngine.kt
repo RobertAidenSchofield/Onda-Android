@@ -40,6 +40,13 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.metadata.Chapter
+import com.robertschofield.aether.engine.AetherEngineMediaSource
+import com.robertschofield.aether.engine.AetherEngineNative
+import com.robertschofield.aether.engine.EngineRequest
+import com.robertschofield.aether.engine.EngineSourceListener
+import com.robertschofield.aether.engine.EngineSourceSettings
+import com.robertschofield.aether.engine.HostState
+import com.robertschofield.aether.engine.SourceMonitor
 import io.github.viren070.aiostreams.exoplayer.audio.AudioOutput
 import io.github.viren070.aiostreams.exoplayer.audio.Renderers
 import io.github.viren070.aiostreams.exoplayer.cache.BufferControl
@@ -99,6 +106,10 @@ class ExoEngine(private val context: Context) : Engine {
     private val audio = AudioOutput()
     private val tracks = ExoTracks()
     private val events = Events()
+    private val ondaHost = HostState()
+    private var ondaMonitor: SourceMonitor? = null
+    private var ondaActive = false
+    private var ondaRequest: LoadRequest? = null
     private val selector = object : DefaultTrackSelector(context) {
         /** Media3 seeks the playing file when the output changes, and throws if there is none. */
         @Volatile
@@ -427,6 +438,7 @@ class ExoEngine(private val context: Context) : Engine {
                 put("dolbyVisionRoute", route.label)
             }
             put("bufferedMs", player.totalBufferedDuration)
+            put("ondaEngine", ondaActive)
             player.videoDecoderCounters?.let { counters ->
                 counters.ensureUpdated()
                 put("renderedFrames", counters.renderedOutputBufferCount)
@@ -451,6 +463,8 @@ class ExoEngine(private val context: Context) : Engine {
             upscaling = false
             upscaler?.let { stage?.video?.holder?.removeCallback(it) }
             player.release()
+            ondaMonitor?.close()
+            ondaMonitor = null
             upscaler?.release()
             cache.release()
             subtitles.release()
@@ -460,6 +474,10 @@ class ExoEngine(private val context: Context) : Engine {
 
     private fun open(request: LoadRequest) {
         selector.tracksKnown = false
+        ondaMonitor?.close()
+        ondaMonitor = null
+        ondaActive = false
+        ondaRequest = null
         if (url != null) listener?.onEnded("stop", null, null)
         http.setDefaultRequestProperties(request.headers)
         link.setDefaultRequestProperties(request.headers)
@@ -504,8 +522,45 @@ class ExoEngine(private val context: Context) : Engine {
 
     private fun prepare(request: LoadRequest, mimeType: String?) {
         val item = MediaItem.Builder().setUri(request.url).setMimeType(mimeType).build()
-        // Any start position, 0 too, moves a live stream off its live edge.
-        if (request.live) player.setMediaItem(item) else player.setMediaItem(item, request.startMs.toLong())
+        val isHttp = request.url.startsWith("http://", ignoreCase = true) ||
+            request.url.startsWith("https://", ignoreCase = true)
+        if (AetherEngineNative.available && isHttp) {
+            ondaMonitor?.close()
+            val monitor = if (request.live) SourceMonitor(cushion = true) else null
+            ondaMonitor = monitor
+            ondaActive = true
+            ondaRequest = request
+            val source = AetherEngineMediaSource(
+                mediaItem = item,
+                request = EngineRequest(request.url, request.headers, request.live),
+                settings = EngineSourceSettings(
+                    readAheadUs = if (request.live) 15_000_000L else 45_000_000L,
+                    standbyReconnect = true,
+                ),
+                monitor = monitor,
+                host = ondaHost,
+                listener = object : EngineSourceListener {
+                    override fun onSourceWarning(silent: Boolean, bufferedSeconds: Double) {
+                        AppLog.w(TAG, "onda-engine: source warning (silent=$silent, buffered=${"%.1f".format(bufferedSeconds)}s)")
+                    }
+
+                    override fun onReconnecting(attempt: Int, of: Int) {
+                        AppLog.i(TAG, "onda-engine: reconnecting $attempt/$of")
+                    }
+
+                    override fun onReconnected(viaStandby: Boolean) {
+                        AppLog.i(TAG, "onda-engine: reconnected (standby=$viaStandby)")
+                    }
+                },
+            )
+            AppLog.i(TAG, "onda-engine: preparing ${if (request.live) "live" else "vod"} stream")
+            if (request.live) player.setMediaSource(source) else player.setMediaSource(source, request.startMs.toLong())
+        } else {
+            ondaActive = false
+            ondaRequest = null
+            // Any start position, 0 too, moves a live stream off its live edge.
+            if (request.live) player.setMediaItem(item) else player.setMediaItem(item, request.startMs.toLong())
+        }
         player.prepare()
         updatePolling()
     }
@@ -693,7 +748,13 @@ class ExoEngine(private val context: Context) : Engine {
     }
 
     private inner class Events : Player.Listener, AnalyticsListener, VideoFrameMetadataListener {
+        private fun syncOndaHost() {
+            ondaHost.expectingProgress = player.playWhenReady &&
+                (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+        }
+
         override fun onPlaybackStateChanged(state: Int) {
+            syncOndaHost()
             when (state) {
                 Player.STATE_READY -> {
                     if (!loaded) {
@@ -725,17 +786,21 @@ class ExoEngine(private val context: Context) : Engine {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            syncOndaHost()
             state(PlayerState(paused = !playWhenReady))
             updatePolling()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            syncOndaHost()
             updatePolling()
             updateClock()
         }
 
-        override fun onPlaybackParametersChanged(parameters: PlaybackParameters) =
+        override fun onPlaybackParametersChanged(parameters: PlaybackParameters) {
+            ondaHost.rate = parameters.speed
             state(PlayerState(speed = parameters.speed.toDouble()))
+        }
 
         override fun onVideoSizeChanged(size: VideoSize) {
             stage?.videoSize = size
@@ -772,6 +837,19 @@ class ExoEngine(private val context: Context) : Engine {
             if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
                 player.seekToDefaultPosition()
                 player.prepare()
+                return
+            }
+            val fallbackReq = ondaRequest
+            if (ondaActive && !loaded && fallbackReq != null) {
+                AppLog.w(TAG, "onda-engine failed to open (${error.errorCodeName}), falling back to Media3", error)
+                ondaActive = false
+                ondaRequest = null
+                ondaMonitor?.close()
+                ondaMonitor = null
+                val item = MediaItem.Builder().setUri(fallbackReq.url).build()
+                if (fallbackReq.live) player.setMediaItem(item) else player.setMediaItem(item, fallbackReq.startMs.toLong())
+                player.prepare()
+                updatePolling()
                 return
             }
             url = null

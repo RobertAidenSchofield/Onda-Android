@@ -1,4 +1,5 @@
 .gradle/
+exoplayer/src/main/jniLibs/
 .kotlin/
 build/
 local.properties

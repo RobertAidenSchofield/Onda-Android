@@ -68,6 +68,7 @@ import {
   ProgrammeDetails,
 } from './_components/channel-details';
 import { Guide, GuidePlaceholder, programmeAt } from './_components/guide';
+import { IptvPanel } from './_components/iptv-panel';
 
 const WIDE = '(min-width: 1024px)';
 const OWN_GROUPS = new Set([FAVOURITES, RECENT, ALL]);
@@ -190,6 +191,7 @@ export function LiveTvPage({
     [reminders.list]
   );
   const [dayOffset, setDayOffset] = React.useState(0);
+  const [showIptv, setShowIptv] = React.useState(false);
   const today = midnight(now);
   const dayStart = new Date(today).setDate(
     new Date(today).getDate() + dayOffset
@@ -404,18 +406,8 @@ export function LiveTvPage({
         <LuffyError title={t`Could not load Live TV`} />
       </PageMessage>
     );
-  if (!view.isLoading && !view.data)
-    return (
-      <PageMessage>
-        <LuffyError title={t`No live TV here`} className="mt-0">
-          <p className="text-sm text-[--muted]">
-            <Trans>
-              Channels show here once your setup has an addon with live TV.
-            </Trans>
-          </p>
-        </LuffyError>
-      </PageMessage>
-    );
+  if (!view.isLoading && !view.data) return <IptvPanel />;
+  if (showIptv) return <IptvPanel onBackToServer={() => setShowIptv(false)} />;
 
   const loading = pages.isLoading || view.isLoading;
   const days = dayOffsets(today, guideRange).map((offset) => ({
@@ -448,47 +440,56 @@ export function LiveTvPage({
       <PageHeader
         title={<Trans>Live TV</Trans>}
         actions={
-          (picked || guide) && (
-            <>
-              {picked && (
-                <Combobox
-                  data-ui="live-group-picker"
-                  aria-label={t`Group`}
-                  placeholder={t`Groups`}
-                  emptyMessage={t`Nothing matches.`}
-                  keepOpenOnSelect={false}
-                  className="rounded-full"
-                  fieldClass="sm:w-64"
-                  options={addonGroups.map((g) => ({
-                    value: g.id,
-                    label: g.name,
-                    textValue: g.name,
-                  }))}
-                  value={addonGroups.some((g) => g.id === group) ? [group] : []}
-                  onValueChange={(next) => next[0] && chooseGroup(next[0])}
-                  {...pickOnFocus(
-                    addonGroup && addonGroup !== group
-                      ? () => chooseGroup(addonGroup)
-                      : undefined
-                  )}
-                />
-              )}
-              {guide && (
-                <DayPicker
-                  days={days}
-                  value={dayOffset}
-                  onChange={(offset) => {
-                    setDayOffset(offset);
-                    // Another day opens at the same time of day.
-                    place(
-                      active,
-                      new Date(now).setDate(new Date(now).getDate() + offset)
-                    );
-                  }}
-                />
-              )}
-            </>
-          )
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowIptv(true)}
+              className="rounded-full bg-white/[0.08] px-3.5 py-1.5 text-sm font-medium text-white/90 transition-colors hover:bg-white/[0.15]"
+            >
+              My IPTV
+            </button>
+            {(picked || guide) && (
+              <>
+                {picked && (
+                  <Combobox
+                    data-ui="live-group-picker"
+                    aria-label={t`Group`}
+                    placeholder={t`Groups`}
+                    emptyMessage={t`Nothing matches.`}
+                    keepOpenOnSelect={false}
+                    className="rounded-full"
+                    fieldClass="sm:w-64"
+                    options={addonGroups.map((g) => ({
+                      value: g.id,
+                      label: g.name,
+                      textValue: g.name,
+                    }))}
+                    value={addonGroups.some((g) => g.id === group) ? [group] : []}
+                    onValueChange={(next) => next[0] && chooseGroup(next[0])}
+                    {...pickOnFocus(
+                      addonGroup && addonGroup !== group
+                        ? () => chooseGroup(addonGroup)
+                        : undefined
+                    )}
+                  />
+                )}
+                {guide && (
+                  <DayPicker
+                    days={days}
+                    value={dayOffset}
+                    onChange={(offset) => {
+                      setDayOffset(offset);
+                      // Another day opens at the same time of day.
+                      place(
+                        active,
+                        new Date(now).setDate(new Date(now).getDate() + offset)
+                      );
+                    }}
+                  />
+                )}
+              </>
+            )}
+          </div>
         }
       />
       <div data-ui="live-controls" className="flex flex-col gap-3">

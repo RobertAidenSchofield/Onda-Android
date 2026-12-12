@@ -158,7 +158,7 @@ export function SecondaryActions({
           </Tooltip>
         </Captioned>
       )}
-      {offered.party && (
+      {false && offered.party && (
         <Captioned
           ui={caption}
           name="party"

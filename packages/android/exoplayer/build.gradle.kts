@@ -19,6 +19,7 @@ android {
 
 dependencies {
     implementation(project(":playback"))
+    implementation(libs.kotlinx.serialization.json)
     api(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.exoplayer.dash)
     implementation(libs.androidx.media3.exoplayer.hls)
