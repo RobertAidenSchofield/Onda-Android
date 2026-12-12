@@ -2,7 +2,7 @@
 aboutlibraries = "15.3.0"
 android-gradle = "9.4.1"
 android-compileSdk = "37"
-android-compileSdkMinor = "2"
+android-compileSdkMinor = "0"
 android-minSdk = "24"
 android-targetSdk = "36"
 android-ndk = "30.0.16248370"

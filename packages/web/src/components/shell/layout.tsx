@@ -19,6 +19,7 @@ import {
   BiCog,
   BiSearch,
   BiTransferAlt,
+  BiTrophy,
 } from 'react-icons/bi';
 import {
   AppLayout,
@@ -199,6 +200,13 @@ export function WebLayout() {
         onClick: () => navigate(to.live()),
       }
     : null;
+  const sports: SidebarItem = {
+    id: 'sports',
+    name: t`Sports`,
+    iconType: BiTrophy,
+    isCurrent: pathname.startsWith('/sports'),
+    onClick: () => navigate(to.sports),
+  };
   const calendar: SidebarItem = {
     id: 'calendar',
     name: t`Calendar`,
@@ -250,6 +258,7 @@ export function WebLayout() {
       onClick: () => navigate(to.favourites()),
     },
     ...(live ? [live] : []),
+    sports,
     calendar,
     activity,
     playlists,
