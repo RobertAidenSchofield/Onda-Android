@@ -1,7 +1,7 @@
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
-import { BiCalendar, BiHistory, BiTv } from 'react-icons/bi';
+import { BiCalendar, BiHistory, BiTrophy, BiTv } from 'react-icons/bi';
 import { Button } from '@aiostreams/ui/button';
 import { Badge } from '@aiostreams/ui/badge';
 import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
@@ -56,6 +56,11 @@ import { NoCatalogs } from '@/components/media/no-catalogs';
 import { FILL_WINDOW, PAGE_TOP } from '@/components/shell/page';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { currentHost } from '@/lib/hosts';
+import {
+  useScoreboards,
+  useSportsPreferences,
+  type SportsFixture,
+} from '@/features/sports/sports';
 
 const HERO_ITEMS = 8;
 const HERO_MAX = 10;
@@ -177,6 +182,7 @@ export function HomePage() {
         />
       )}
       <LiveRow />
+      <SportsHomeRow />
       <UpcomingRow />
       {noCatalogs ? (
         <div className="flex flex-1 flex-col justify-center">
@@ -375,6 +381,99 @@ function LiveRow() {
         />
       ))}
     </MediaRow>
+  );
+}
+
+function SportsHomeRow() {
+  const { followed, hideScores } = useSportsPreferences();
+  const { fixtures } = useScoreboards(followed);
+  const shown = React.useMemo(
+    () =>
+      fixtures
+        .filter((f) => f.state === 'live' || f.state === 'scheduled')
+        .slice(0, 10),
+    [fixtures]
+  );
+  if (!shown.length) return null;
+  return (
+    <MediaRow
+      id="home:sports"
+      title="Match Scores"
+      shape="wide"
+      loading={false}
+      action={
+        <Button
+          size="sm"
+          intent="gray-subtle"
+          className="rounded-full"
+          leftIcon={<BiTrophy />}
+          onClick={() => navigate(to.sports)}
+        >
+          All scores
+        </Button>
+      }
+    >
+      {shown.map((f) => (
+        <HomeScoreCard key={f.id} fixture={f} hideScores={hideScores} />
+      ))}
+    </MediaRow>
+  );
+}
+
+function HomeScoreCard({
+  fixture,
+  hideScores,
+}: {
+  fixture: SportsFixture;
+  hideScores: boolean;
+}) {
+  const live = fixture.state === 'live';
+  return (
+    <button
+      type="button"
+      data-focus="own"
+      onClick={() => navigate(to.sports)}
+      className="flex w-64 flex-none flex-col justify-between gap-2.5 rounded-2xl border border-white/10 bg-white/[0.05] p-3.5 text-left transition-all hover:border-white/25 hover:bg-white/[0.09] focus-visible:scale-[1.03] focus-visible:border-white/60 focus-visible:bg-white/[0.12] focus-visible:outline-none"
+    >
+      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-[--muted]">
+        <span className="truncate">{fixture.leagueName}</span>
+        <span
+          className={cn(
+            'flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px]',
+            live
+              ? 'bg-red-500/20 text-red-300'
+              : 'bg-white/[0.07] text-white/70'
+          )}
+        >
+          {live && (
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-400" />
+          )}
+          {fixture.statusText}
+        </span>
+      </div>
+      <div className="space-y-1.5">
+        {[fixture.away, fixture.home].filter(Boolean).map((team, idx) => (
+          <div key={idx} className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {team!.logo && (
+                <img
+                  src={team!.logo}
+                  alt=""
+                  loading="lazy"
+                  className="h-5 w-5 flex-none object-contain"
+                />
+              )}
+              <span className="truncate text-sm font-medium text-white">
+                {team!.shortName || team!.name}
+              </span>
+            </div>
+            <span className="text-sm font-bold tabular-nums text-white">
+              {hideScores && live ? '•' : (team!.score ?? '–')}
+            </span>
+          </div>
+        ))}
+      </div>
+    </button>
   );
 }
 

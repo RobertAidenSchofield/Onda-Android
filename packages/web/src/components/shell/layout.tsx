@@ -226,11 +226,20 @@ export function WebLayout() {
     },
     {
       id: 'discover',
-      name: t`Discover`,
+      name: 'Explore',
       iconType: BiCompass,
       isCurrent:
         pathname.startsWith('/discover') || pathname.startsWith('/library'),
       onClick: () => navigate(to.discover()),
+    },
+    ...(live ? [live] : []),
+    sports,
+    {
+      id: 'favourites',
+      name: 'Library',
+      iconType: BiHeart,
+      isCurrent: pathname.startsWith('/favourites'),
+      onClick: () => navigate(to.favourites()),
     },
     {
       id: 'search',
@@ -239,15 +248,6 @@ export function WebLayout() {
       isCurrent: pathname.startsWith('/search'),
       onClick: () => navigate(to.search()),
     },
-    {
-      id: 'favourites',
-      name: t`Favourites`,
-      iconType: BiHeart,
-      isCurrent: pathname.startsWith('/favourites'),
-      onClick: () => navigate(to.favourites()),
-    },
-    ...(live ? [live] : []),
-    sports,
     calendar,
     activity,
     playlists,

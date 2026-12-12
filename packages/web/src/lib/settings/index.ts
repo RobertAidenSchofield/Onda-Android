@@ -525,10 +525,10 @@ export const settings = {
       TOUCH_NAVIGATIONS,
       ['aiostreams-web-touch-navigation']
     ),
-    /** How a TV shows the navigation. */
+    /** How a TV shows the navigation (defaults to Onda tvOS floating top pill bar). */
     tvNavigation: device<TvNavigation>(
       'aiostreams-web-interface-tv-navigation',
-      'rail',
+      'top',
       TV_NAVIGATIONS,
       ['aiostreams-web-tv-navigation']
     ),
