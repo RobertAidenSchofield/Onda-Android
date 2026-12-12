@@ -64,6 +64,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Keeps pinned Google TV / Android TV home screen shortcuts from earlier Onda builds working on single click. -->
+        <activity-alias
+            android:name="com.robertschofield.aether.MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:targetActivity=".MainActivity" />
+
         <activity
             android:name=".OpenVideoActivity"
             android:exported="true"

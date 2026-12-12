@@ -3,6 +3,7 @@ import {
   BiHeart,
   BiPlay,
   BiPlus,
+  BiRefresh,
   BiSearch,
   BiSolidHeart,
   BiTrash,
@@ -35,8 +36,14 @@ export function IptvPanel({
   const [mode, setMode] = React.useState<'m3u' | 'xtream'>('m3u');
   const [name, setName] = React.useState('');
   const [url, setUrl] = React.useState('');
+  const [epgUrl, setEpgUrl] = React.useState('');
   const [username, setUsername] = React.useState('');
   const [password, setPassword] = React.useState('');
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const favSet = React.useMemo(() => new Set(store.favs), [store.favs]);
 
@@ -79,14 +86,15 @@ export function IptvPanel({
     try {
       if (mode === 'm3u') {
         if (!url.trim()) return;
-        await store.addM3u(name, url);
+        await store.addM3u(name, url, epgUrl);
       } else {
         if (!url.trim() || !username.trim() || !password.trim()) return;
-        await store.addXtream(name, url, username, password);
+        await store.addXtream(name, url, username, password, epgUrl);
       }
       toast.success('Playlist added');
       setName('');
       setUrl('');
+      setEpgUrl('');
       setUsername('');
       setPassword('');
       setAdding(false);
@@ -109,6 +117,18 @@ export function IptvPanel({
                 onClick={onBackToServer}
               >
                 Server TV
+              </Button>
+            )}
+            {store.playlists.some((p) => p.epgUrl) && (
+              <Button
+                size="sm"
+                intent="gray-subtle"
+                rounded
+                loading={store.epgBusy}
+                leftIcon={<BiRefresh className="text-lg" />}
+                onClick={() => void store.refreshEpg()}
+              >
+                Refresh EPG
               </Button>
             )}
             <Button
@@ -183,6 +203,16 @@ export function IptvPanel({
                 />
               </>
             )}
+            <TextInput
+              placeholder={
+                mode === 'xtream'
+                  ? 'EPG XMLTV URL (optional — auto-detected from Xtream)'
+                  : 'EPG XMLTV URL (.xml / .xml.gz — optional)'
+              }
+              value={epgUrl}
+              onValueChange={setEpgUrl}
+              fieldClass="sm:col-span-2"
+            />
           </div>
 
           {store.error && (
@@ -320,6 +350,19 @@ export function IptvPanel({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {filtered.map((ch) => {
               const isFav = favSet.has(ch.id);
+              const prog = store.currentProgramme(ch, nowMs);
+              const pct =
+                prog && prog.endMs > prog.startMs
+                  ? Math.min(
+                      100,
+                      Math.max(
+                        0,
+                        ((nowMs - prog.startMs) /
+                          (prog.endMs - prog.startMs)) *
+                          100
+                      )
+                    )
+                  : null;
               return (
                 <div
                   key={ch.id}
@@ -347,8 +390,16 @@ export function IptvPanel({
                         {ch.name}
                       </p>
                       <p className="truncate text-xs text-[--muted]">
-                        {ch.group}
+                        {prog ? prog.title : ch.group}
                       </p>
+                      {pct !== null && (
+                        <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/10">
+                          <div
+                            className="h-full rounded-full bg-[--brand]"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      )}
                     </div>
                     <BiPlay className="flex-none text-2xl text-white/40 transition-colors group-hover:text-white" />
                   </button>

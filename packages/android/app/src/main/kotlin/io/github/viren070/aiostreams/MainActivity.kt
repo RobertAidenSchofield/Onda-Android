@@ -333,6 +333,13 @@ class MainActivity : ComponentActivity() {
             "voice-search" -> voice.listen()
             "voice-cancel" -> voice.cancel()
             "download-folder" -> runOnUiThread(::chooseDownloadFolder)
+            "onda-fetch" -> {
+                val reqId = message["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val reqUrl = message["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (reqId.isNotEmpty() && reqUrl.isNotEmpty()) {
+                    fetchForWeb(reqId, reqUrl)
+                }
+            }
             "save-file" -> saveFile(
                 message["name"]?.jsonPrimitive?.contentOrNull ?: "aiostreams.txt",
                 message["mime"]?.jsonPrimitive?.contentOrNull ?: "text/plain",
@@ -689,6 +696,74 @@ class MainActivity : ComponentActivity() {
         val background = player.session.item?.background == true
         if (!isChangingConfigurations && !isInPictureInPictureMode && !background) player.change(Change(paused = true))
         noteDoing()
+    }
+
+    /** Fetches an IPTV playlist or XMLTV EPG URL natively (bypassing WebView CORS/mixed-content blocks). */
+    private fun fetchForWeb(reqId: String, reqUrl: String) {
+        Thread({
+            try {
+                var current = reqUrl
+                var conn: java.net.HttpURLConnection? = null
+                var redirects = 0
+                while (redirects < 6) {
+                    val c = (java.net.URL(current).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 20_000
+                        readTimeout = 45_000
+                        instanceFollowRedirects = false
+                        setRequestProperty("User-Agent", "Onda/1.0 (Android)")
+                        setRequestProperty("Accept-Encoding", "gzip")
+                    }
+                    val code = c.responseCode
+                    if (code in 301..308) {
+                        val loc = c.getHeaderField("Location")
+                        c.disconnect()
+                        if (loc.isNullOrBlank()) {
+                            conn = c
+                            break
+                        }
+                        current = java.net.URL(java.net.URL(current), loc).toString()
+                        redirects++
+                        continue
+                    }
+                    conn = c
+                    break
+                }
+                val finalConn = conn ?: throw java.io.IOException("Too many redirects")
+                val code = finalConn.responseCode
+                val ok = code in 200..299
+                val rawStream = if (ok) finalConn.inputStream else finalConn.errorStream
+                val body = if (rawStream != null) {
+                    val isGzip = finalConn.contentEncoding?.equals("gzip", ignoreCase = true) == true ||
+                        current.substringBefore('?').endsWith(".gz", ignoreCase = true)
+                    val stream = if (isGzip) java.util.zip.GZIPInputStream(rawStream) else rawStream
+                    stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                } else {
+                    ""
+                }
+                finalConn.disconnect()
+                runOnUiThread {
+                    bridge.send(buildJsonObject {
+                        put("type", "onda-fetch-result")
+                        put("id", reqId)
+                        put("ok", ok)
+                        put("status", code)
+                        put("text", body)
+                        if (!ok) put("error", "HTTP $code")
+                    })
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    bridge.send(buildJsonObject {
+                        put("type", "onda-fetch-result")
+                        put("id", reqId)
+                        put("ok", false)
+                        put("status", 0)
+                        put("text", "")
+                        put("error", e.message ?: e.javaClass.simpleName)
+                    })
+                }
+            }
+        }, "onda-fetch").start()
     }
 
     override fun onDestroy() {

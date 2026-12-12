@@ -251,6 +251,7 @@ export type AudioChannels = (typeof AUDIO_CHANNELS)[number];
 /** `auto` is the browser's own player in a browser. */
 export const PLAYER_ENGINES = [
   'auto',
+  'onda',
   'mpv',
   'exoplayer',
   'webgpu',

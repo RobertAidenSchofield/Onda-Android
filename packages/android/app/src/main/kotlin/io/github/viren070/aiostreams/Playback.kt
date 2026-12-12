@@ -98,7 +98,7 @@ class Playback(private val context: Context, private val announce: (engine: Stri
 
     /** The page's retry of a file that failed, on the other engine; the next file starts on the pick again. */
     fun retry(next: String, player: PlayerChannel) {
-        if (next == MPV || next == EXOPLAYER) use(next, player, reload = true)
+        if (next == MPV || next == EXOPLAYER || next == ONDA) use(next, player, reload = true)
     }
 
     private fun use(next: String, player: PlayerChannel, reload: Boolean) {
@@ -114,7 +114,8 @@ class Playback(private val context: Context, private val announce: (engine: Stri
     }
 
     private fun create(name: String): Engine = when (name) {
-        EXOPLAYER -> ExoEngine(context).also { it.setTunneling(tunneling) }
+        ONDA -> ExoEngine(context, useOndaEngine = true).also { it.setTunneling(tunneling) }
+        EXOPLAYER -> ExoEngine(context, useOndaEngine = false).also { it.setTunneling(tunneling) }
         else -> MpvEngine(context)
     }.also {
         it.setDolbyVision(dolbyVision)
@@ -125,10 +126,15 @@ class Playback(private val context: Context, private val announce: (engine: Stri
 
     private companion object {
         const val AUTO = "auto"
+        const val ONDA = "onda"
         const val MPV = "mpv"
         const val EXOPLAYER = "exoplayer"
-        val CHOICES = setOf(AUTO, MPV, EXOPLAYER)
+        val CHOICES = setOf(AUTO, ONDA, MPV, EXOPLAYER)
 
-        fun engineFor(choice: String) = if (choice == MPV) MPV else EXOPLAYER
+        fun engineFor(choice: String) = when (choice) {
+            MPV -> MPV
+            EXOPLAYER -> EXOPLAYER
+            else -> ONDA
+        }
     }
 }

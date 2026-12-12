@@ -94,7 +94,10 @@ import kotlinx.serialization.json.put
  * subtitle view draws pictures and captions.
  */
 @OptIn(UnstableApi::class)
-class ExoEngine(private val context: Context) : Engine {
+class ExoEngine(
+    private val context: Context,
+    private val useOndaEngine: Boolean = true,
+) : Engine {
     private val main = Handler(Looper.getMainLooper())
     private val loader = Executors.newSingleThreadExecutor { Thread(it, "exo-loader") }
     private val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
@@ -524,7 +527,7 @@ class ExoEngine(private val context: Context) : Engine {
         val item = MediaItem.Builder().setUri(request.url).setMimeType(mimeType).build()
         val isHttp = request.url.startsWith("http://", ignoreCase = true) ||
             request.url.startsWith("https://", ignoreCase = true)
-        if (AetherEngineNative.available && isHttp) {
+        if (useOndaEngine && AetherEngineNative.available && isHttp) {
             ondaMonitor?.close()
             val monitor = if (request.live) SourceMonitor(cushion = true) else null
             ondaMonitor = monitor

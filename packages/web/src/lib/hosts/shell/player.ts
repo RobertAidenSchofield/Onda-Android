@@ -488,9 +488,10 @@ export function setEngine(name: string): void {
   engine = name;
 }
 
-/** Whether the Android app plays with ExoPlayer, which has none of mpv's own options or stats. */
+/** Whether the Android app plays with Onda Engine or ExoPlayer, which have none of mpv's own options or stats. */
 export const playsWithExoPlayer = () =>
-  appBridge()?.platform === 'android' && engine === 'exoplayer';
+  appBridge()?.platform === 'android' &&
+  (engine === 'exoplayer' || engine === 'onda');
 
 function statusMeaning(status: number): string | undefined {
   if (status === 401 || status === 403) return t`refused`;

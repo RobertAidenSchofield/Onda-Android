@@ -92,7 +92,7 @@ export function PlayerSection() {
           </SettingsRow>
         </SettingsCard>
       )}
-      {android && engine !== 'exoplayer' && <MpvConfigCard />}
+      {android && engine !== 'exoplayer' && engine !== 'onda' && <MpvConfigCard />}
     </>
   );
 }
@@ -115,6 +115,7 @@ const pipHelp = (window: PipWindow) =>
 
 const engineOptions = (): { value: PlayerEngine; label: string }[] => [
   { value: 'auto', label: t`Automatic` },
+  { value: 'onda', label: 'Onda Engine' },
   { value: 'exoplayer', label: 'ExoPlayer' },
   { value: 'mpv', label: 'mpv' },
 ];
@@ -126,7 +127,8 @@ const browserEngineOptions = (): { value: PlayerEngine; label: string }[] => [
 
 const engineHelp = (engine: PlayerEngine) =>
   ({
-    auto: t`ExoPlayer, which uses less battery, and mpv for a video this device has no decoder for.`,
+    auto: 'Onda Engine (FFmpeg + Media3) with automatic fallback to ExoPlayer and mpv.',
+    onda: "Onda's native FFmpeg playback engine with live stream resilience, standby reconnects, and hardware-accelerated Media3 rendering.",
     mpv: t`Decodes nearly any video, in software where the device has no decoder for it. Takes your mpv.conf, under mpv below.`,
     exoplayer: t`Android's own player, which uses less battery: the screen shows the video as the device decodes it, at the video's frame rate. Plays video the device can decode. Styled subtitles look as they do in mpv.`,
     webgpu: t`Reads and decodes the file itself and draws it on the graphics card, so it also plays formats this browser can't, such as HEVC, Dolby Vision, AC-3, E-AC-3, TrueHD and DTS. A version it can't play goes to this browser's own player.`,
