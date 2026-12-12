@@ -3,10 +3,17 @@ import React from 'react';
 import { BiSolidHeart } from 'react-icons/bi';
 import { cn } from '@aiostreams/ui/core/styling';
 import { useSession } from '@/lib/jellyfin/session';
-import { posterUrl } from '@/lib/artwork/urls';
 import { airTime } from '@/lib/format';
 import { move, runAction } from '@/lib/input';
-import { airedShare, airingAt, startOf, useSchedules } from './live-tv';
+import {
+  airedShare,
+  airingAt,
+  channelArt,
+  matchOf,
+  startOf,
+  useSchedules,
+} from './live-tv';
+import { MatchBadge } from '@/features/sports/match-badge';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { CachedImage } from '@/components/cached-image';
 import { useOpenItemMenu } from '@/components/media/item-menu';
@@ -104,6 +111,8 @@ export function ChannelList({
   onPlay,
   onRange,
   onLeaveUp = () => void move('up'),
+  menu = true,
+  hideScores,
   className,
 }: {
   channels: BaseItemDto[];
@@ -118,6 +127,9 @@ export function ChannelList({
   onRange(first: number, last: number): void;
   /** Up from the first row, which goes to what is above where not given. */
   onLeaveUp?: () => void;
+  /** The server's item menu on a long press; off for channels no server knows. */
+  menu?: boolean;
+  hideScores?: boolean;
   className?: string;
 }) {
   const scroller = React.useRef<HTMLDivElement>(null);
@@ -224,6 +236,7 @@ export function ChannelList({
           now={now}
           active={i === active}
           playing={channel.Id === playingId}
+          hideScores={hideScores}
         />
       ) : (
         <div
@@ -265,7 +278,7 @@ export function ChannelList({
         const pointed = rowAt(e.target);
         const index = pointed < 0 ? active : pointed;
         const channel = channels[index];
-        if (!channel || !openMenu) return;
+        if (!channel || !openMenu || !menu) return;
         e.preventDefault();
         go(index);
         // A key's menu opens beside the active row.
@@ -292,6 +305,7 @@ const ChannelRow = React.memo(function ChannelRow({
   now,
   active,
   playing,
+  hideScores,
 }: {
   index: number;
   channel: BaseItemDto;
@@ -299,9 +313,10 @@ const ChannelRow = React.memo(function ChannelRow({
   now: number;
   active: boolean;
   playing: boolean;
+  hideScores?: boolean;
 }) {
   const { client } = useSession();
-  const logo = posterUrl(client, channel, { maxWidth: 96 });
+  const logo = channelArt(client, channel, { maxWidth: 96 });
   const current =
     (programmes && airingAt(programmes, now)) ??
     (channel.CurrentProgram && airingAt([channel.CurrentProgram], now));
@@ -363,9 +378,17 @@ const ChannelRow = React.memo(function ChannelRow({
           </p>
           {current ? (
             <>
-              <p data-name="now" className="truncate text-xs text-gray-300">
-                {current.Name}
-              </p>
+              {matchOf(current) ? (
+                <MatchBadge
+                  fixture={matchOf(current)!}
+                  hideScores={hideScores}
+                  className="text-gray-200"
+                />
+              ) : (
+                <p data-name="now" className="truncate text-xs text-gray-300">
+                  {current.Name}
+                </p>
+              )}
               <div className="mt-1 h-0.5 overflow-hidden rounded-full bg-white/10">
                 <div
                   className="h-full bg-white/60"

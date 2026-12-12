@@ -3,10 +3,16 @@ import React from 'react';
 import { BiBell } from 'react-icons/bi';
 import { cn } from '@aiostreams/ui/core/styling';
 import { useSession } from '@/lib/jellyfin/session';
-import { posterUrl } from '@/lib/artwork/urls';
 import { airTime, clockTime } from '@/lib/format';
 import { move, runAction } from '@/lib/input';
-import { caughtUp, endOf, startOf } from '@/features/live-tv/live-tv';
+import {
+  caughtUp,
+  channelArt,
+  endOf,
+  matchOf,
+  startOf,
+} from '@/features/live-tv/live-tv';
+import { MatchBadge } from '@/features/sports/match-badge';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { CachedImage } from '@/components/cached-image';
 import { OVERSCAN, useKeyFocus } from '@/features/live-tv/channel-list';
@@ -101,6 +107,8 @@ export function Guide({
   onRange,
   onLeaveUp,
   reminded,
+  menu = true,
+  hideScores,
   className,
 }: {
   channels: BaseItemDto[];
@@ -116,6 +124,10 @@ export function Guide({
   /** Up from the first row, which the page sends on to what is above. */
   onLeaveUp(): void;
   reminded: ReadonlySet<string>;
+  /** The server's item menu on a long press; off for channels no server knows. */
+  menu?: boolean;
+  /** Keeps matched fixtures' scores back. */
+  hideScores?: boolean;
   className?: string;
 }) {
   const scroller = React.useRef<HTMLDivElement>(null);
@@ -287,6 +299,7 @@ export function Guide({
         focusAt={i === focus.row ? focusStart : undefined}
         playing={!!channel && channel.Id === playingId}
         reminded={reminded}
+        hideScores={hideScores}
       />
     );
   }
@@ -319,7 +332,7 @@ export function Guide({
       onContextMenu={(e) => {
         const at = pointed(e.target);
         const channel = channels[at?.row ?? focus.row];
-        if (!channel || !openMenu) return;
+        if (!channel || !openMenu || !menu) return;
         e.preventDefault();
         openMenu({ item: channel }, e);
       }}
@@ -393,6 +406,7 @@ const GuideRow = React.memo(function GuideRow({
   focusAt,
   playing,
   reminded,
+  hideScores,
 }: {
   index: number;
   channel: BaseItemDto | undefined;
@@ -405,10 +419,11 @@ const GuideRow = React.memo(function GuideRow({
   focusAt?: number;
   playing: boolean;
   reminded: ReadonlySet<string>;
+  hideScores?: boolean;
 }) {
   const { client } = useSession();
   const dayEnd = dayStart + DAY;
-  const logo = channel && posterUrl(client, channel, { maxWidth: 96 });
+  const logo = channel && channelArt(client, channel, { maxWidth: 96 });
   const cells: React.ReactNode[] = [];
   for (const p of programmes ?? []) {
     const start = Math.max(startOf(p), dayStart);
@@ -420,6 +435,7 @@ const GuideRow = React.memo(function GuideRow({
     const airing = startOf(p) <= now && now < endOf(p);
     const gone = endOf(p) <= now && !caughtUp(p);
     const focused = focusAt === start;
+    const match = matchOf(p);
     cells.push(
       <div
         key={p.Id}
@@ -431,6 +447,7 @@ const GuideRow = React.memo(function GuideRow({
         data-airing={airing || undefined}
         data-catchup={caughtUp(p) || undefined}
         data-reminder={reminded.has(p.Id!) || undefined}
+        data-match={match ? match.state : undefined}
         data-active={focused || undefined}
         data-focus-frame={focused || undefined}
         className={cn(
@@ -453,17 +470,26 @@ const GuideRow = React.memo(function GuideRow({
       >
         <div data-name="text" className="pe-2">
           <p className="truncate text-sm font-semibold">{p.Name}</p>
-          <p
-            className={cn(
-              'truncate text-xs tabular-nums',
-              focused ? 'text-black/70' : 'text-[--muted]'
-            )}
-          >
-            {reminded.has(p.Id!) && (
-              <BiBell aria-label={t`Reminder`} className="me-1 inline" />
-            )}
-            {p.StartDate && airTime(p.StartDate)}
-          </p>
+          {match ? (
+            <MatchBadge
+              fixture={match}
+              hideScores={hideScores}
+              inverted={focused}
+              className={focused ? 'text-black' : 'text-gray-200'}
+            />
+          ) : (
+            <p
+              className={cn(
+                'truncate text-xs tabular-nums',
+                focused ? 'text-black/70' : 'text-[--muted]'
+              )}
+            >
+              {reminded.has(p.Id!) && (
+                <BiBell aria-label={t`Reminder`} className="me-1 inline" />
+              )}
+              {p.StartDate && airTime(p.StartDate)}
+            </p>
+          )}
         </div>
       </div>
     );

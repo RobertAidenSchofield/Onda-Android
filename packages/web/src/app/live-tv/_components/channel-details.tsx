@@ -13,6 +13,7 @@ import { Button, IconButton } from '@aiostreams/ui/button';
 import { cn } from '@aiostreams/ui/core/styling';
 import { useSession } from '@/lib/jellyfin/session';
 import { posterUrl } from '@/lib/artwork/urls';
+import type { ReactNode } from 'react';
 import { airTime, dayLabel, duration, episodeCode } from '@/lib/format';
 import { useSetFavorite } from '@/lib/jellyfin/watch-state';
 import { useDockRef } from '@/lib/playback/dock';
@@ -20,6 +21,7 @@ import {
   airedShare,
   airingAt,
   caughtUp,
+  channelArt,
   endOf,
   startOf,
 } from '@/features/live-tv/live-tv';
@@ -55,7 +57,7 @@ export function Preview({
   const dock = useDockRef();
   const art =
     (programme && posterUrl(client, programme, { maxWidth: 640 })) ??
-    (channel && posterUrl(client, channel, { maxWidth: 320 }));
+    (channel && channelArt(client, channel, { maxWidth: 320 }));
   return (
     <button
       ref={dock}
@@ -98,15 +100,23 @@ export function ChannelDetails({
   now,
   playing,
   onWatch,
+  favourite: ownFavourite,
+  onFavourite,
+  children,
 }: {
   channel: BaseItemDto;
   programmes: BaseItemDto[] | undefined;
   now: number;
   playing: boolean;
   onWatch(): void;
+  /** For a channel no server keeps: whether it is a favourite, and how to change that. */
+  favourite?: boolean;
+  onFavourite?(): void;
+  /** Drawn under the programme, such as the match it shows. */
+  children?: ReactNode;
 }) {
   const setFavorite = useSetFavorite();
-  const favorite = !!channel.UserData?.IsFavorite;
+  const favorite = ownFavourite ?? !!channel.UserData?.IsFavorite;
   const current =
     (programmes && airingAt(programmes, now)) ??
     (channel.CurrentProgram && airingAt([channel.CurrentProgram], now));
@@ -154,6 +164,7 @@ export function ChannelDetails({
         ) : (
           <h2 className="text-2xl font-bold">{channel.Name}</h2>
         )}
+        {children}
       </div>
       <div className="flex items-center gap-2">
         <Button
@@ -175,7 +186,9 @@ export function ChannelDetails({
           title={favorite ? t`Remove favourite` : t`Add favourite`}
           loading={setFavorite.isPending}
           onClick={() =>
-            setFavorite.mutate({ itemId: channel.Id!, favorite: !favorite })
+            onFavourite
+              ? onFavourite()
+              : setFavorite.mutate({ itemId: channel.Id!, favorite: !favorite })
           }
         />
       </div>
@@ -214,6 +227,7 @@ export function ProgrammeDetails({
   onFromStart,
   reminded,
   onRemind,
+  children,
   className,
 }: {
   channel: BaseItemDto;
@@ -225,6 +239,8 @@ export function ProgrammeDetails({
   onFromStart(): void;
   reminded: boolean;
   onRemind(): void;
+  /** Drawn under the programme, such as the match it shows. */
+  children?: ReactNode;
   className?: string;
 }) {
   const airing =
@@ -252,7 +268,13 @@ export function ProgrammeDetails({
         )}
         {channel.Name}
       </p>
-      <h2 data-name="programme" className="line-clamp-2 text-2xl font-bold">
+      <h2
+        data-name="programme"
+        className={cn(
+          'text-2xl font-bold',
+          children ? 'line-clamp-1' : 'line-clamp-2'
+        )}
+      >
         {programme?.Name ?? channel.Name}
       </h2>
       {programme && (
@@ -275,6 +297,7 @@ export function ProgrammeDetails({
           {programme.Overview}
         </p>
       )}
+      {children}
       {programme && startOf(programme) > now && (
         <div className="mt-1">
           <Button

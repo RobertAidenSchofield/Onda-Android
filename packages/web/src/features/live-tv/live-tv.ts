@@ -11,8 +11,11 @@ import { useGenres, useKey, useLiveTvView } from '@/lib/jellyfin/queries';
 import { storage, storedMap } from '@/lib/storage';
 import type { BaseItemDto, BaseItemDtoQueryResult } from '@/lib/jellyfin/types';
 import { createLive, useLive } from '@/lib/live-value';
+import type { SportsFixture } from '@/features/sports/sports';
 import { settings, useSetting } from '@/lib/settings';
 import { lacksDetails } from '@/lib/format';
+import { posterUrl } from '@/lib/artwork/urls';
+import type { JellyfinClient } from '@/lib/jellyfin/client';
 
 /** Groups of the app's own, before the server's. */
 export const FAVOURITES = 'favourites';
@@ -239,6 +242,21 @@ export function useChannelByNumber() {
     [client, user.Id]
   );
 }
+
+/** A channel's logo: an IPTV channel's own, else the server's image of it. */
+export function channelArt(
+  client: JellyfinClient,
+  channel: BaseItemDto,
+  size?: Parameters<typeof posterUrl>[2]
+): string | null {
+  const own = (channel as { aiostreams?: { logo?: string } }).aiostreams?.logo;
+  return own ?? posterUrl(client, channel, size);
+}
+
+/** The fixture an IPTV programme shows, matched from the guide. */
+export const matchOf = (programme: BaseItemDto | undefined) =>
+  (programme as { aiostreams?: { match?: SportsFixture } } | undefined)
+    ?.aiostreams?.match;
 
 /** Plays from its start, as its channel keeps it. */
 export const caughtUp = (p: BaseItemDto | undefined) =>

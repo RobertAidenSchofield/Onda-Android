@@ -1,5 +1,7 @@
 import React from 'react';
 import { appBridge } from '@/lib/hosts/shell/bridge';
+import { fileStore } from '@/lib/file-store';
+import { createLive, useLive } from '@/lib/live-value';
 
 export interface IptvChannel {
   id: string;
@@ -9,6 +11,8 @@ export interface IptvChannel {
   tvgId?: string;
   group: string;
   playlistId: string;
+  /** The playlist's own number for it (`tvg-chno`), where it gives one. */
+  number?: number;
 }
 
 export interface IptvPlaylist {
@@ -27,12 +31,41 @@ export interface EpgProgramme {
   title: string;
   startMs: number;
   endMs: number;
+  /** The episode's own title, where the guide gives one. */
+  sub?: string;
+  /** The start of the description: enough for the details above the guide. */
+  desc?: string;
+}
+
+/** A guide's programmes by channel key (`tvg-id`, else the name, lowercased), each list by start. */
+export type Epg = Record<string, EpgProgramme[]>;
+
+interface IptvState {
+  /** Channels and guide come from IndexedDB, after the first draw. */
+  loaded: boolean;
+  playlists: IptvPlaylist[];
+  channels: IptvChannel[];
+  favs: string[];
+  epg: Epg;
+  /** When the guide was last fetched, epoch millis; 0 for never. */
+  epgFetchedAt: number;
+  busy: boolean;
+  epgBusy: boolean;
+  error: string | null;
 }
 
 const PLAYLISTS_KEY = 'onda-iptv-playlists-v1';
-const CHANNELS_KEY = 'onda-iptv-channels-v1';
 const FAVS_KEY = 'onda-iptv-favs-v1';
-const EPG_KEY = 'onda-iptv-epg-v1';
+/** Where channels and the guide were kept before IndexedDB, which a big playlist overflowed. */
+const LEGACY_CHANNELS_KEY = 'onda-iptv-channels-v1';
+const LEGACY_EPG_KEY = 'onda-iptv-epg-v1';
+
+const DAY_MS = 86_400_000;
+/** The guide keeps the day before today, for what just aired, and this many ahead. */
+const EPG_DAYS_AHEAD = 4;
+/** A guide older than this is fetched again when Live TV opens. */
+const EPG_STALE_MS = 12 * 3_600_000;
+const DESCRIPTION_MAX = 320;
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -47,7 +80,80 @@ function writeJson(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Ignore storage quota errors on huge playlists
+    // A full store keeps what it had.
+  }
+}
+
+interface Kept {
+  name: 'channels' | 'epg';
+  value: unknown;
+  at?: number;
+}
+
+const kept = fileStore<Kept>('onda-iptv', 'data');
+
+const state = createLive<IptvState>({
+  loaded: false,
+  playlists: readJson<IptvPlaylist[]>(PLAYLISTS_KEY, []),
+  channels: [],
+  favs: readJson<string[]>(FAVS_KEY, []),
+  epg: {},
+  epgFetchedAt: 0,
+  busy: false,
+  epgBusy: false,
+  error: null,
+});
+
+const update = (patch: Partial<IptvState>) =>
+  state.set({ ...state.get(), ...patch });
+
+let loading: Promise<void> | null = null;
+
+/** Reads channels and the guide from IndexedDB once, moving any from localStorage. */
+export function loadIptv(): Promise<void> {
+  return (loading ??= (async () => {
+    let channels: IptvChannel[] = [];
+    let epg: Epg = {};
+    let epgFetchedAt = 0;
+    try {
+      for (const record of await kept.all()) {
+        if (record.name === 'channels') channels = record.value as IptvChannel[];
+        if (record.name === 'epg') {
+          epg = record.value as Epg;
+          epgFetchedAt = record.at ?? 0;
+        }
+      }
+    } catch {
+      // No IndexedDB: the playlists are fetched again.
+    }
+    const legacy = readJson<IptvChannel[]>(LEGACY_CHANNELS_KEY, []);
+    if (!channels.length && legacy.length) {
+      channels = legacy;
+      void saveChannels(channels);
+    }
+    try {
+      localStorage.removeItem(LEGACY_CHANNELS_KEY);
+      localStorage.removeItem(LEGACY_EPG_KEY);
+    } catch {
+      // Blocked site data: nothing was kept there either.
+    }
+    update({ loaded: true, channels, epg: trimEpg(epg), epgFetchedAt });
+  })());
+}
+
+async function saveChannels(channels: IptvChannel[]) {
+  try {
+    await kept.change((store) => store.put({ name: 'channels', value: channels }));
+  } catch {
+    // Kept in memory for this session.
+  }
+}
+
+async function saveEpg(epg: Epg, at: number) {
+  try {
+    await kept.change((store) => store.put({ name: 'epg', value: epg, at }));
+  } catch {
+    // Kept in memory for this session.
   }
 }
 
@@ -64,7 +170,7 @@ export async function fetchIptvText(url: string): Promise<string> {
       const timer = window.setTimeout(() => {
         unsub();
         reject(new Error('Request timed out while loading URL'));
-      }, 60_000);
+      }, 120_000);
       const unsub = bridge.subscribe((raw) => {
         const msg = raw as unknown as {
           type?: string;
@@ -93,40 +199,34 @@ export async function fetchIptvText(url: string): Promise<string> {
   return res.text();
 }
 
+const attribute = (attrs: string, name: string): string | undefined =>
+  new RegExp(`\\b${name}="([^"]*)"`, 'i').exec(attrs)?.[1];
+
 export function parseM3u(text: string, playlistId: string): IptvChannel[] {
   const lines = text.split(/\r?\n/);
   const channels: IptvChannel[] = [];
-  let pending: {
-    name: string;
-    logo?: string;
-    tvgId?: string;
-    group: string;
-  } | null = null;
+  let pending: Omit<IptvChannel, 'id' | 'url' | 'playlistId'> | null = null;
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
+  for (const raw of lines) {
+    const line = raw.trim();
     if (!line) continue;
     if (line.startsWith('#EXTINF:')) {
-      const logoMatch = line.match(/tvg-logo="([^"]*)"/i);
-      const idMatch = line.match(/tvg-id="([^"]*)"/i);
-      const groupMatch = line.match(/group-title="([^"]*)"/i);
       const commaIdx = line.lastIndexOf(',');
       const name = commaIdx >= 0 ? line.slice(commaIdx + 1).trim() : 'Channel';
+      const number = Number(attribute(line, 'tvg-chno'));
       pending = {
         name: name || 'Channel',
-        logo: logoMatch?.[1] || undefined,
-        tvgId: idMatch?.[1]?.trim() || undefined,
-        group: groupMatch?.[1]?.trim() || 'General',
+        logo: attribute(line, 'tvg-logo') || undefined,
+        tvgId: attribute(line, 'tvg-id')?.trim() || undefined,
+        group: attribute(line, 'group-title')?.trim() || 'General',
+        number: Number.isFinite(number) && number > 0 ? number : undefined,
       };
     } else if (!line.startsWith('#') && pending) {
       channels.push({
         id: `${playlistId}:${channels.length}`,
-        name: pending.name,
         url: line,
-        logo: pending.logo,
-        tvgId: pending.tvgId,
-        group: pending.group,
         playlistId,
+        ...pending,
       });
       pending = null;
     }
@@ -158,45 +258,69 @@ function parseXmltvTime(raw: string): number {
 
 function decodeXmlEntities(s: string): string {
   return s
-    .replace(/&amp;/g, '&')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'");
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/&amp;/g, '&');
+}
+
+const element = (body: string, name: string): string | undefined => {
+  const m = new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`, 'i').exec(body);
+  return m ? decodeXmlEntities(m[1].trim()) : undefined;
+};
+
+/** The guide's stretch: from the start of yesterday to a few days ahead. */
+function epgWindow(now = Date.now()): { from: number; to: number } {
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  return { from: today - DAY_MS, to: today + (EPG_DAYS_AHEAD + 1) * DAY_MS };
 }
 
 /**
- * Fast streaming regex parser for XMLTV EPG feeds. Extracts programmes airing
- * now or within the next 6 hours for the channels in `wantedIds` (or all
- * channels if `wantedIds` is empty), avoiding DOMParser OOM on huge XML files.
+ * A streaming regex parser for XMLTV, which DOMParser runs out of memory on
+ * with a big feed: the programmes of `wantedIds`'s channels (every channel's
+ * when empty) within the guide's few days, attributes in any order.
  */
-export function parseXmltv(
-  xml: string,
-  wantedIds: ReadonlySet<string>
-): Record<string, EpgProgramme[]> {
-  const now = Date.now();
-  const horizon = now + 6 * 3600_000;
-  const out: Record<string, EpgProgramme[]> = {};
-  const re =
-    /<programme\b[^>]*start="([^"]+)"[^>]*stop="([^"]+)"[^>]*channel="([^"]+)"[^>]*>([\s\S]*?)<\/programme>/gi;
+export function parseXmltv(xml: string, wantedIds: ReadonlySet<string>): Epg {
+  const { from, to } = epgWindow();
+  const out: Epg = {};
+  const re = /<programme\b([^>]*)>([\s\S]*?)<\/programme>/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(xml)) !== null) {
-    const channelKey = decodeXmlEntities(match[3]).trim().toLowerCase();
-    if (wantedIds.size > 0 && !wantedIds.has(channelKey)) continue;
-    const startMs = parseXmltvTime(match[1]);
-    const endMs = parseXmltvTime(match[2]);
-    if (!startMs || !endMs || endMs < now || startMs > horizon) continue;
-    const titleMatch = match[4].match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
-    if (!titleMatch) continue;
-    const title = decodeXmlEntities(titleMatch[1].trim());
+    const attrs = match[1];
+    const channel = attribute(attrs, 'channel');
+    if (!channel) continue;
+    const key = decodeXmlEntities(channel).trim().toLowerCase();
+    if (wantedIds.size > 0 && !wantedIds.has(key)) continue;
+    const startMs = parseXmltvTime(attribute(attrs, 'start') ?? '');
+    const endMs = parseXmltvTime(attribute(attrs, 'stop') ?? '');
+    if (!startMs || !endMs || endMs <= startMs || endMs < from || startMs > to)
+      continue;
+    const title = element(match[2], 'title');
     if (!title) continue;
-    const list = (out[channelKey] ??= []);
-    if (list.length < 4) {
-      list.push({ title, startMs, endMs });
-    }
+    const sub = element(match[2], 'sub-title');
+    const desc = element(match[2], 'desc')?.slice(0, DESCRIPTION_MAX);
+    (out[key] ??= []).push({
+      title,
+      startMs,
+      endMs,
+      ...(sub && { sub }),
+      ...(desc && { desc }),
+    });
   }
-  for (const list of Object.values(out)) {
-    list.sort((a, b) => a.startMs - b.startMs);
+  for (const list of Object.values(out)) list.sort((a, b) => a.startMs - b.startMs);
+  return out;
+}
+
+/** Drops what has fallen out of the guide's few days. */
+function trimEpg(epg: Epg): Epg {
+  const { from } = epgWindow();
+  const out: Epg = {};
+  for (const [key, list] of Object.entries(epg)) {
+    const kept = list.filter((p) => p.endMs > from);
+    if (kept.length) out[key] = kept;
   }
   return out;
 }
@@ -233,6 +357,7 @@ async function fetchXtreamChannels(
   }
   const streams = JSON.parse(streamsText) as Array<{
     stream_id?: string | number;
+    num?: string | number;
     name?: string;
     stream_icon?: string;
     epg_channel_id?: string;
@@ -240,201 +365,282 @@ async function fetchXtreamChannels(
   }>;
   return streams
     .filter((s) => s.stream_id != null)
-    .map((s) => ({
-      id: `${playlistId}:${s.stream_id}`,
-      name: s.name?.trim() || `Channel ${s.stream_id}`,
-      url: `${cleanBase}/live/${encodeURIComponent(username)}/${encodeURIComponent(password)}/${s.stream_id}.ts`,
-      logo: s.stream_icon || undefined,
-      tvgId: s.epg_channel_id?.trim() || undefined,
-      group: catMap.get(String(s.category_id ?? '')) || 'General',
-      playlistId,
-    }));
+    .map((s) => {
+      const number = Number(s.num);
+      return {
+        id: `${playlistId}:${s.stream_id}`,
+        name: s.name?.trim() || `Channel ${s.stream_id}`,
+        url: `${cleanBase}/live/${encodeURIComponent(username)}/${encodeURIComponent(password)}/${s.stream_id}.ts`,
+        logo: s.stream_icon || undefined,
+        tvgId: s.epg_channel_id?.trim() || undefined,
+        group: catMap.get(String(s.category_id ?? '')) || 'General',
+        playlistId,
+        number: Number.isFinite(number) && number > 0 ? number : undefined,
+      };
+    });
 }
 
-export function useIptvStore() {
-  const [playlists, setPlaylists] = React.useState<IptvPlaylist[]>(() =>
-    readJson<IptvPlaylist[]>(PLAYLISTS_KEY, [])
-  );
-  const [channels, setChannels] = React.useState<IptvChannel[]>(() =>
-    readJson<IptvChannel[]>(CHANNELS_KEY, [])
-  );
-  const [favs, setFavs] = React.useState<string[]>(() =>
-    readJson<string[]>(FAVS_KEY, [])
-  );
-  const [epg, setEpg] = React.useState<Record<string, EpgProgramme[]>>(() =>
-    readJson<Record<string, EpgProgramme[]>>(EPG_KEY, {})
-  );
-  const [busy, setBusy] = React.useState(false);
-  const [epgBusy, setEpgBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+/** The key a channel's programmes are kept under. */
+export const epgKeys = (ch: IptvChannel): string[] =>
+  ch.tvgId ? [ch.tvgId.toLowerCase(), ch.name.toLowerCase()] : [ch.name.toLowerCase()];
 
-  const saveAll = (
-    nextPlaylists: IptvPlaylist[],
-    nextChannels: IptvChannel[]
-  ) => {
-    setPlaylists(nextPlaylists);
-    setChannels(nextChannels);
-    writeJson(PLAYLISTS_KEY, nextPlaylists);
-    writeJson(CHANNELS_KEY, nextChannels);
-  };
+export function programmesOf(epg: Epg, ch: IptvChannel): EpgProgramme[] {
+  for (const key of epgKeys(ch)) {
+    const list = epg[key];
+    if (list?.length) return list;
+  }
+  return [];
+}
 
-  const refreshEpgFor = React.useCallback(
-    async (targetPlaylists: IptvPlaylist[], targetChannels: IptvChannel[]) => {
-      const urls = targetPlaylists
-        .map((p) => p.epgUrl?.trim())
-        .filter((u): u is string => !!u);
-      if (!urls.length) return;
-      setEpgBusy(true);
-      try {
-        const wanted = new Set<string>();
-        for (const ch of targetChannels) {
-          if (ch.tvgId) wanted.add(ch.tvgId.toLowerCase());
-          wanted.add(ch.name.toLowerCase());
-        }
-        const merged: Record<string, EpgProgramme[]> = {};
-        for (const u of urls) {
-          try {
-            const xml = await fetchIptvText(u);
-            Object.assign(merged, parseXmltv(xml, wanted));
-          } catch {
-            // Keep loading remaining EPG feeds
-          }
-        }
-        setEpg(merged);
-        writeJson(EPG_KEY, merged);
-      } finally {
-        setEpgBusy(false);
-      }
-    },
-    []
-  );
+let epgRun: Promise<void> | null = null;
 
-  const addM3u = async (name: string, url: string, epgUrl?: string) => {
-    setBusy(true);
-    setError(null);
+/** Fetches every playlist's guide again, merging them; the later playlist wins a channel. */
+export function refreshEpg(): Promise<void> {
+  return (epgRun ??= (async () => {
+    const { playlists, channels } = state.get();
+    const urls = playlists
+      .map((p) => p.epgUrl?.trim())
+      .filter((u): u is string => !!u);
+    if (!urls.length) return;
+    update({ epgBusy: true });
     try {
-      const text = await fetchIptvText(url.trim());
-      const id = `m3u-${Date.now()}`;
-      const parsed = parseM3u(text, id);
-      if (parsed.length === 0) {
-        throw new Error('No channels found in this M3U playlist.');
+      const wanted = new Set<string>();
+      for (const ch of channels) epgKeys(ch).forEach((key) => wanted.add(key));
+      const merged: Epg = {};
+      let fetched = false;
+      for (const u of urls) {
+        try {
+          const xml = await fetchIptvText(u);
+          Object.assign(merged, parseXmltv(xml, wanted));
+          fetched = true;
+        } catch {
+          // The other feeds still load.
+        }
       }
-      // Also pick up x-tvg-url / url-tvg from #EXTM3U header if user didn't pass one
-      const headerEpg = text
-        .slice(0, 1024)
-        .match(/(?:x-tvg-url|url-tvg)="([^"]+)"/i)?.[1];
-      const resolvedEpg = epgUrl?.trim() || headerEpg || undefined;
-      const nextPlaylist: IptvPlaylist = {
-        id,
-        name: name.trim() || 'M3U Playlist',
-        kind: 'm3u',
-        url: url.trim(),
-        epgUrl: resolvedEpg,
-        channelCount: parsed.length,
-        updatedAt: Date.now(),
-      };
-      const nextPlaylists = [...playlists, nextPlaylist];
-      const nextChannels = [...channels, ...parsed];
-      saveAll(nextPlaylists, nextChannels);
-      if (resolvedEpg) {
-        void refreshEpgFor(nextPlaylists, nextChannels);
+      if (fetched) {
+        const at = Date.now();
+        update({ epg: merged, epgFetchedAt: at });
+        await saveEpg(merged, at);
       }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load playlist');
-      throw e;
     } finally {
-      setBusy(false);
+      update({ epgBusy: false });
+      epgRun = null;
     }
-  };
+  })());
+}
 
-  const addXtream = async (
-    name: string,
-    serverUrl: string,
-    username: string,
-    password: string,
-    epgUrl?: string
-  ) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const id = `xt-${Date.now()}`;
-      const cleanBase = serverUrl.trim().replace(/\/+$/, '');
-      const parsed = await fetchXtreamChannels(
-        cleanBase,
-        username.trim(),
-        password.trim(),
-        id
-      );
-      if (parsed.length === 0) {
-        throw new Error('No live channels found on this Xtream server.');
-      }
-      const resolvedEpg =
-        epgUrl?.trim() ||
-        `${cleanBase}/xmltv.php?username=${encodeURIComponent(username.trim())}&password=${encodeURIComponent(password.trim())}`;
-      const nextPlaylist: IptvPlaylist = {
-        id,
-        name: name.trim() || 'Xtream IPTV',
-        kind: 'xtream',
-        url: cleanBase,
-        username: username.trim(),
-        password: password.trim(),
-        epgUrl: resolvedEpg,
-        channelCount: parsed.length,
-        updatedAt: Date.now(),
-      };
-      const nextPlaylists = [...playlists, nextPlaylist];
-      const nextChannels = [...channels, ...parsed];
-      saveAll(nextPlaylists, nextChannels);
-      void refreshEpgFor(nextPlaylists, nextChannels);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to connect to Xtream');
-      throw e;
-    } finally {
-      setBusy(false);
+/** The guide again when it is older than half a day. */
+export async function refreshEpgIfStale(): Promise<void> {
+  await loadIptv();
+  const { epgFetchedAt, playlists } = state.get();
+  if (playlists.some((p) => p.epgUrl) && Date.now() - epgFetchedAt > EPG_STALE_MS)
+    await refreshEpg();
+}
+
+function setChannels(playlists: IptvPlaylist[], channels: IptvChannel[]) {
+  update({ playlists, channels });
+  writeJson(PLAYLISTS_KEY, playlists);
+  void saveChannels(channels);
+}
+
+async function addM3u(name: string, url: string, epgUrl?: string) {
+  update({ busy: true, error: null });
+  try {
+    await loadIptv();
+    const text = await fetchIptvText(url.trim());
+    const id = `m3u-${Date.now()}`;
+    const parsed = parseM3u(text, id);
+    if (parsed.length === 0) {
+      throw new Error('No channels found in this M3U playlist.');
     }
-  };
-
-  const removePlaylist = (playlistId: string) => {
-    saveAll(
-      playlists.filter((p) => p.id !== playlistId),
-      channels.filter((c) => c.playlistId !== playlistId)
+    // The playlist's own guide (x-tvg-url / url-tvg) where none is given.
+    const headerEpg = text
+      .slice(0, 1024)
+      .match(/(?:x-tvg-url|url-tvg)="([^"]+)"/i)?.[1];
+    const resolvedEpg = epgUrl?.trim() || headerEpg || undefined;
+    const { playlists, channels } = state.get();
+    setChannels(
+      [
+        ...playlists,
+        {
+          id,
+          name: name.trim() || 'M3U Playlist',
+          kind: 'm3u',
+          url: url.trim(),
+          epgUrl: resolvedEpg,
+          channelCount: parsed.length,
+          updatedAt: Date.now(),
+        },
+      ],
+      [...channels, ...parsed]
     );
-  };
+    if (resolvedEpg) void refreshEpg();
+  } catch (e) {
+    update({ error: e instanceof Error ? e.message : 'Failed to load playlist' });
+    throw e;
+  } finally {
+    update({ busy: false });
+  }
+}
 
-  const toggleFav = (channelId: string) => {
-    setFavs((prev) => {
-      const next = prev.includes(channelId)
-        ? prev.filter((id) => id !== channelId)
-        : [channelId, ...prev];
-      writeJson(FAVS_KEY, next);
-      return next;
-    });
-  };
+async function addXtream(
+  name: string,
+  serverUrl: string,
+  username: string,
+  password: string,
+  epgUrl?: string
+) {
+  update({ busy: true, error: null });
+  try {
+    await loadIptv();
+    const id = `xt-${Date.now()}`;
+    const cleanBase = serverUrl.trim().replace(/\/+$/, '');
+    const parsed = await fetchXtreamChannels(
+      cleanBase,
+      username.trim(),
+      password.trim(),
+      id
+    );
+    if (parsed.length === 0) {
+      throw new Error('No live channels found on this Xtream server.');
+    }
+    const resolvedEpg =
+      epgUrl?.trim() ||
+      `${cleanBase}/xmltv.php?username=${encodeURIComponent(username.trim())}&password=${encodeURIComponent(password.trim())}`;
+    const { playlists, channels } = state.get();
+    setChannels(
+      [
+        ...playlists,
+        {
+          id,
+          name: name.trim() || 'Xtream IPTV',
+          kind: 'xtream',
+          url: cleanBase,
+          username: username.trim(),
+          password: password.trim(),
+          epgUrl: resolvedEpg,
+          channelCount: parsed.length,
+          updatedAt: Date.now(),
+        },
+      ],
+      [...channels, ...parsed]
+    );
+    void refreshEpg();
+  } catch (e) {
+    update({ error: e instanceof Error ? e.message : 'Failed to connect to Xtream' });
+    throw e;
+  } finally {
+    update({ busy: false });
+  }
+}
 
-  const currentProgramme = React.useCallback(
-    (ch: IptvChannel, nowMs: number): EpgProgramme | undefined => {
-      const list =
-        (ch.tvgId && epg[ch.tvgId.toLowerCase()]) ||
-        epg[ch.name.toLowerCase()];
-      if (!list?.length) return undefined;
-      return list.find((p) => p.startMs <= nowMs && nowMs < p.endMs);
-    },
-    [epg]
+/** Playlists are read again when the newest copy is older than a day. */
+const PLAYLIST_STALE_MS = 24 * 60 * 60 * 1000;
+
+let playlistRun: Promise<void> | null = null;
+
+/**
+ * Reads every playlist again, for the provider's changes and anything a newer
+ * parser reads, such as channel numbers. One that fails keeps its channels.
+ */
+export function refreshPlaylists(): Promise<void> {
+  return (playlistRun ??= (async () => {
+    update({ busy: true, error: null });
+    try {
+      await loadIptv();
+      const read = await Promise.all(
+        state.get().playlists.map(async (p) => {
+          try {
+            const channels =
+              p.kind === 'xtream'
+                ? await fetchXtreamChannels(p.url, p.username ?? '', p.password ?? '', p.id)
+                : parseM3u(await fetchIptvText(p.url), p.id);
+            return channels.length ? { id: p.id, channels } : null;
+          } catch {
+            return null;
+          }
+        })
+      );
+      const fresh = new Map(
+        read.filter((r) => r !== null).map((r) => [r.id, r.channels] as const)
+      );
+      if (!fresh.size) return;
+      const { playlists, channels } = state.get();
+      const now = Date.now();
+      setChannels(
+        playlists.map((p) =>
+          fresh.has(p.id)
+            ? { ...p, channelCount: fresh.get(p.id)!.length, updatedAt: now }
+            : p
+        ),
+        playlists.flatMap(
+          (p) => fresh.get(p.id) ?? channels.filter((c) => c.playlistId === p.id)
+        )
+      );
+    } finally {
+      update({ busy: false });
+      playlistRun = null;
+    }
+  })());
+}
+
+/** The playlists, then the guide, again where they are old. */
+export async function refreshIptvIfStale(): Promise<void> {
+  await loadIptv();
+  const { playlists } = state.get();
+  if (playlists.some((p) => Date.now() - p.updatedAt > PLAYLIST_STALE_MS))
+    await refreshPlaylists();
+  await refreshEpgIfStale();
+}
+
+function removePlaylist(playlistId: string) {
+  const { playlists, channels } = state.get();
+  setChannels(
+    playlists.filter((p) => p.id !== playlistId),
+    channels.filter((c) => c.playlistId !== playlistId)
   );
+}
 
+export function toggleIptvFavourite(channelId: string) {
+  const { favs } = state.get();
+  const next = favs.includes(channelId)
+    ? favs.filter((id) => id !== channelId)
+    : [channelId, ...favs];
+  update({ favs: next });
+  writeJson(FAVS_KEY, next);
+}
+
+/**
+ * A logo's address the page can load. In the Android app the page is a secure
+ * origin, where an http image is upgraded to https and fails on most logo
+ * hosts, so the app fetches it in the page's place.
+ */
+export function logoSrc(logo: string | undefined): string | undefined {
+  if (!logo?.startsWith('http://')) return logo;
+  if (window.location.host !== 'appassets.androidplatform.net') return logo;
+  return `/__image?u=${encodeURIComponent(logo)}`;
+}
+
+/** A channel of the IPTV playlists, by its id; for a reminder, say. */
+export const iptvChannelById = (id: string): IptvChannel | undefined =>
+  state.get().channels.find((c) => c.id === id);
+
+/** The IPTV playlists, their channels and guide, shared by every screen that shows them. */
+export function useIptvStore() {
+  React.useEffect(() => void loadIptv(), []);
+  const s = useLive(state);
+  const currentProgramme = React.useCallback(
+    (ch: IptvChannel, nowMs: number): EpgProgramme | undefined =>
+      programmesOf(s.epg, ch).find((p) => p.startMs <= nowMs && nowMs < p.endMs),
+    [s.epg]
+  );
   return {
-    playlists,
-    channels,
-    favs,
-    epg,
-    busy,
-    epgBusy,
-    error,
+    ...s,
     addM3u,
     addXtream,
     removePlaylist,
-    toggleFav,
-    refreshEpg: () => refreshEpgFor(playlists, channels),
+    toggleFav: toggleIptvFavourite,
+    refreshEpg,
     currentProgramme,
   };
 }

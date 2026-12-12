@@ -33,6 +33,7 @@ const HIDE_SCORES_KEY = 'onda-sports-hide-scores';
 export interface FixtureTeam {
   name: string;
   shortName: string;
+  abbreviation?: string;
   logo?: string;
   score?: string;
   winner?: boolean;
@@ -94,6 +95,7 @@ async function fetchLeagueFixtures(league: SportsLeague): Promise<SportsFixture[
         ? {
             name: c.team.displayName ?? c.team.shortDisplayName ?? '',
             shortName: c.team.shortDisplayName ?? c.team.abbreviation ?? c.team.displayName ?? '',
+            abbreviation: c.team.abbreviation,
             logo: c.team.logo,
             score: c.score,
             winner: c.winner,

@@ -11,9 +11,14 @@ import java.nio.ByteBuffer
  * at most the timeout given: opening and closing return at once.
  */
 object AetherEngineNative {
-    init {
-        System.loadLibrary("AetherNative") // the same library NativeCore uses; loading twice is a no-op
-    }
+    /**
+     * Whether the library loaded. A library that can't load (a C++ runtime
+     * older than the one it was built against, say) leaves the engine off and
+     * playback on Media3, instead of failing every load that asks.
+     */
+    private val loaded: Boolean = runCatching { System.loadLibrary("AetherNative") }
+        .onFailure { android.util.Log.w("AetherEngine", "Onda Engine unavailable: ${it.message}") }
+        .isSuccess
 
     /** Starts opening [url]; returns a handle at once. [awaitOpen] says when it has answered. */
     external fun open(url: ByteArray, headersJson: ByteArray, live: Boolean): Long
@@ -86,6 +91,6 @@ object AetherEngineNative {
     /** Whether this build of the native library includes the engine (64-bit ones do). */
     val available: Boolean by lazy {
         // A 32-bit library has no engine symbols: the call throws UnsatisfiedLinkError.
-        runCatching { info(0); true }.getOrDefault(false)
+        loaded && runCatching { info(0); true }.getOrDefault(false)
     }
 }

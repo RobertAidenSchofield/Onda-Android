@@ -80,7 +80,8 @@ class WebApp(private val devUrl: String?) {
                 view: WebView,
                 request: WebResourceRequest,
             ): WebResourceResponse? =
-                request.url.path?.let(thumbnail)?.let { WebResourceResponse("image/jpeg", null, ByteArrayInputStream(it)) }
+                proxiedImage(request.url)
+                    ?: request.url.path?.let(thumbnail)?.let { WebResourceResponse("image/jpeg", null, ByteArrayInputStream(it)) }
                     ?: loader.shouldInterceptRequest(request.url)
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -108,6 +109,43 @@ class WebApp(private val devUrl: String?) {
 
     private companion object {
         const val HOST = "appassets.androidplatform.net"
+        const val IMAGE_PATH = "/__image"
+        const val IMAGE_TIMEOUT_MS = 10_000
+
+        /**
+         * An http image, such as an IPTV channel's logo, fetched for the page at
+         * `$ORIGIN/__image?u=…`: the secure page can't load it itself, as the
+         * WebView upgrades it to https, which few logo hosts serve.
+         */
+        fun proxiedImage(url: Uri): WebResourceResponse? {
+            if (url.host != HOST || url.path != IMAGE_PATH) return null
+            val target = url.getQueryParameter("u")
+            if (target == null || !(target.startsWith("http://") || target.startsWith("https://"))) {
+                return WebResourceResponse("text/plain", null, 400, "Bad Request", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
+            return try {
+                val connection = (java.net.URL(target).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = IMAGE_TIMEOUT_MS
+                    readTimeout = IMAGE_TIMEOUT_MS
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "Onda")
+                }
+                val code = connection.responseCode
+                val type = connection.contentType?.substringBefore(';')?.trim().orEmpty()
+                if (code !in 200..299 || !type.startsWith("image/")) {
+                    connection.disconnect()
+                    WebResourceResponse("text/plain", null, 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                } else {
+                    WebResourceResponse(
+                        type, null, 200, "OK",
+                        mapOf("Cache-Control" to "max-age=86400", "Access-Control-Allow-Origin" to "*"),
+                        connection.inputStream,
+                    )
+                }
+            } catch (_: java.io.IOException) {
+                WebResourceResponse("text/plain", null, 502, "Bad Gateway", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            }
+        }
         const val ORIGIN = "https://$HOST"
 
         fun originOf(url: String): String? {

@@ -185,7 +185,7 @@ export default defineConfig(async ({ envMode }) => {
       tools,
       html: {
         template: './index.html',
-        templateParameters: { root: './', icons: pageIcons, splash: true },
+        templateParameters: { root: './', icons: pageIcons, splash: false },
       },
       output: {
         distPath: { root: 'dist-standalone' },

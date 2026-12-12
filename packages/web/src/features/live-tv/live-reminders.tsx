@@ -15,6 +15,8 @@ import { playbackNow, titleOf } from '@/lib/playback/session';
 import { clockTime } from '@/lib/format';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { useVersionPicker } from '@/features/versions/version-picker';
+import { iptvChannelById } from './iptv-store';
+import { playIptv } from './iptv-live';
 
 /** A reminder shows this long before its programme starts, and until this long after. */
 const EARLY_MS = 60_000;
@@ -61,7 +63,10 @@ export function ReminderHost() {
     } as BaseItemDto;
     setDue(null);
     rememberChannel(due.channelId);
-    picker.play(channel);
+    // A playlist's channel plays its own stream; no server knows it.
+    const iptv = iptvChannelById(due.channelId);
+    if (iptv) playIptv(iptv.url, iptv.name);
+    else picker.play(channel);
   };
   return (
     <Modal

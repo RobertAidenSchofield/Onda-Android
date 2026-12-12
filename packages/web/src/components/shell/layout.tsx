@@ -438,6 +438,7 @@ export function WebLayout() {
             text={playback.link}
             name={playback.name}
             startMs={playback.startMs}
+            live={playback.live}
             mini={playback.mini}
           />
         ) : (

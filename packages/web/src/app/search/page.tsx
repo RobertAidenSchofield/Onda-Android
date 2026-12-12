@@ -53,7 +53,7 @@ import {
   useDiscoverSearch,
   type DiscoverHit,
 } from '@/features/search/tmdb-search';
-import { useIptvStore } from '@/features/live-tv/iptv-store';
+import { logoSrc, useIptvStore } from '@/features/live-tv/iptv-store';
 
 const SUGGESTIONS = 5;
 
@@ -549,7 +549,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
                       <div className="flex h-10 w-10 flex-none items-center justify-center overflow-hidden rounded-lg bg-black/40">
                         {ch.logo ? (
                           <img
-                            src={ch.logo}
+                            src={logoSrc(ch.logo)}
                             alt=""
                             loading="lazy"
                             className="h-full w-full object-contain p-1"

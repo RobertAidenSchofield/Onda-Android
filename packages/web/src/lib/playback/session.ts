@@ -21,6 +21,8 @@ export interface LinkPlayback {
   startMs?: number;
   /** Another app's ask, which plays anew even for the same link. */
   request?: string;
+  /** A live channel: no seek bar, and the player rejoins it when it drops. */
+  live?: boolean;
 }
 
 /** `docked` when it plays in a page's preview, which Back from the player returns to. */
@@ -135,8 +137,8 @@ export function playInPlace(path: string): void {
 export function expandPlayback(): void {
   if (!current) return;
   if ('link' in current) {
-    const { link, name, request } = current;
-    navigate(to.link(link, { name, request }));
+    const { link, name, request, live } = current;
+    navigate(to.link(link, { name, request, live }));
     return;
   }
   const { itemId, sourceId, startMs, playlist } = current;
@@ -152,6 +154,13 @@ export function listVersionsFromPlayer(path: string): void {
 /** Plays in the page's preview; the title already there opens full screen. */
 export function playDocked(next: Playback): void {
   if (current?.docked && titleOf(current)?.itemId === next.itemId)
+    return expandPlayback();
+  set({ ...next, mini: true, docked: true });
+}
+
+/** A live link in the page's preview; the one already there opens full screen, on the same connection. */
+export function playLinkDocked(next: LinkPlayback): void {
+  if (current?.docked && 'link' in current && current.link === next.link)
     return expandPlayback();
   set({ ...next, mini: true, docked: true });
 }

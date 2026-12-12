@@ -37,7 +37,7 @@ android {
         versionName = providers.gradleProperty("aiostreams.version")
             .orElse(providers.fileContents(rootProject.layout.projectDirectory.file("version.txt")).asText.map(String::trim))
             .get()
-        versionCode = providers.gradleProperty("aiostreams.versionCode").map(String::toInt).getOrElse(28)
+        versionCode = providers.gradleProperty("aiostreams.versionCode").map(String::toInt).getOrElse(29)
         buildConfigField("String", "WEB_URL", "\"\"")
         val feed = providers.gradleProperty("aiostreams.updateFeed")
             .getOrElse("https://github.com/RobertAidenSchofield/Onda-Android/releases/download")
@@ -45,6 +45,16 @@ android {
         resValue("string", "app_name", "Onda")
         val inspectable = providers.gradleProperty("aiostreams.inspectable").getOrElse("false")
         buildConfigField("boolean", "INSPECTABLE", inspectable)
+    }
+
+    packaging {
+        jniLibs {
+            // libmpv's AAR and the Onda Engine (exoplayer/src/main/jniLibs, copied
+            // from Aether's android/app/src/main/jniLibs) each bring a C++ runtime.
+            // The engine needs NDK 30's, which still runs what older ones built;
+            // the older one leaves libAetherNative unable to load.
+            pickFirsts += "**/libc++_shared.so"
+        }
     }
 
     // One APK per processor: libmpv for all of them would quadruple the download.

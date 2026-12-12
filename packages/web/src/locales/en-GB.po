@@ -536,6 +536,10 @@ msgstr "Add a key for {label}"
 msgid "Add a language"
 msgstr "Add a language"
 
+#: src/app/live-tv/_components/iptv-live-tv.tsx
+msgid "Add a playlist to watch its channels."
+msgstr "Add a playlist to watch its channels."
+
 #: src/app.tsx
 #: src/app/servers/page.tsx
 msgid "Add a server"
@@ -634,6 +638,7 @@ msgid "All"
 msgstr "All"
 
 #: src/app/home/page.tsx
+#: src/features/live-tv/iptv-live.ts
 #: src/features/live-tv/live-tv.ts
 msgid "All channels"
 msgstr "All channels"
@@ -662,6 +667,10 @@ msgstr "Already downloaded or on the way"
 msgid "Already in {name}"
 msgstr "Already in {name}"
 
+#: src/app/live-tv/_components/iptv-live-tv.tsx
+msgid "Also on"
+msgstr "Also on"
+
 #: src/components/send-report.tsx
 msgid "Also send to the developer"
 msgstr "Also send to the developer"
@@ -688,7 +697,6 @@ msgstr "Always shows subtitles, in your language when the version has them."
 msgid "An audio track you pick while watching a show sets the language for its other episodes. Picking what the settings above would play forgets it."
 msgstr "An audio track you pick while watching a show sets the language for its other episodes. Picking what the settings above would play forgets it."
 
-#: src/app/settings/about.tsx
 #: src/app/settings/page.tsx
 #: src/lib/hosts/jellyfin-android.ts
 msgid "Android app"
@@ -1102,6 +1110,7 @@ msgid "Channel up"
 msgstr "Channel up"
 
 #: src/app/favourites/page.tsx
+#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/live-tv/page.tsx
 #: src/app/search/page.tsx
 #: src/app/settings/audio.tsx
@@ -1112,8 +1121,8 @@ msgid "Channels"
 msgstr "Channels"
 
 #: src/app/live-tv/page.tsx
-msgid "Channels show here once your setup has an addon with live TV."
-msgstr "Channels show here once your setup has an addon with live TV."
+#~ msgid "Channels show here once your setup has an addon with live TV."
+#~ msgstr "Channels show here once your setup has an addon with live TV."
 
 #: src/features/player/chapters.tsx
 #: src/features/player/keys.ts
@@ -1565,7 +1574,7 @@ msgstr "Date added"
 msgid "Date not known"
 msgstr "Date not known"
 
-#: src/app/live-tv/page.tsx
+#: src/app/live-tv/_components/day-picker.tsx
 msgid "Day"
 msgstr "Day"
 
@@ -1955,8 +1964,8 @@ msgid "Exit picture-in-picture"
 msgstr "Exit picture-in-picture"
 
 #: src/app/settings/player.tsx
-msgid "ExoPlayer, which uses less battery, and mpv for a video this device has no decoder for."
-msgstr "ExoPlayer, which uses less battery, and mpv for a video this device has no decoder for."
+#~ msgid "ExoPlayer, which uses less battery, and mpv for a video this device has no decoder for."
+#~ msgstr "ExoPlayer, which uses less battery, and mpv for a video this device has no decoder for."
 
 #: src/app/history/page.tsx
 msgid "Export"
@@ -1990,6 +1999,7 @@ msgstr "Favourite"
 #: src/app/settings/apps.tsx
 #: src/app/settings/interface.tsx
 #: src/components/shell/layout.tsx
+#: src/features/live-tv/iptv-live.ts
 #: src/features/live-tv/live-tv.ts
 msgid "Favourites"
 msgstr "Favourites"
@@ -2192,6 +2202,7 @@ msgstr "Green"
 msgid "Grey"
 msgstr "Grey"
 
+#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/live-tv/page.tsx
 #: src/app/settings/_components/version-settings.tsx
 msgid "Group"
@@ -2201,11 +2212,13 @@ msgstr "Group"
 msgid "Group by day"
 msgstr "Group by day"
 
+#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/live-tv/page.tsx
 msgid "Groups"
 msgstr "Groups"
 
 #: src/app/live-tv/_components/guide.tsx
+#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/live-tv/page.tsx
 msgid "Guide"
 msgstr "Guide"
@@ -2446,6 +2459,10 @@ msgstr "Invite code or link"
 msgid "Invite link copied"
 msgstr "Invite link copied"
 
+#: src/app/live-tv/_components/iptv-live-tv.tsx
+msgid "IPTV playlists"
+msgstr "IPTV playlists"
+
 #: src/app/settings/_components/licenses.tsx
 msgid "It came with no licence text."
 msgstr "It came with no licence text."
@@ -2663,10 +2680,12 @@ msgid "Lists versions this device downloads from usenet itself, from the servers
 msgstr "Lists versions this device downloads from usenet itself, from the servers your setup names. Its connections count toward each server's limit."
 
 #: src/features/player/live.tsx
+#: src/features/sports/match-badge.tsx
 msgid "Live"
 msgstr "Live"
 
 #: src/app/home/page.tsx
+#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/live-tv/page.tsx
 #: src/app/settings/browsing.tsx
 #: src/app/settings/interface.tsx
@@ -2767,6 +2786,10 @@ msgstr "Marked unwatched"
 #: src/app/settings/player.tsx
 msgid "Match the video's frame rate"
 msgstr "Match the video's frame rate"
+
+#: src/features/live-tv/iptv-live.ts
+msgid "Matches"
+msgstr "Matches"
 
 #: src/components/shell/window-controls.tsx
 msgid "Maximise"
@@ -2873,7 +2896,6 @@ msgstr "Moves between what's on screen, and to Search and Home. A gamepad's d-pa
 
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
-#: src/app/search/page.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/components/media/random-pick.tsx
 #: src/lib/format.ts
@@ -3026,6 +3048,7 @@ msgstr "No catalogs yet"
 msgid "No channel {typed}"
 msgstr "No channel {typed}"
 
+#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/live-tv/page.tsx
 msgid "No channels in this group."
 msgstr "No channels in this group."
@@ -3056,8 +3079,8 @@ msgid "No line matches."
 msgstr "No line matches."
 
 #: src/app/live-tv/page.tsx
-msgid "No live TV here"
-msgstr "No live TV here"
+#~ msgid "No live TV here"
+#~ msgstr "No live TV here"
 
 #: src/features/party/chat.tsx
 msgid "No messages yet. Say hello."
@@ -3216,6 +3239,7 @@ msgid "Nothing marked as a favourite yet."
 msgstr "Nothing marked as a favourite yet."
 
 #: src/app/discover/page.tsx
+#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/live-tv/page.tsx
 #: src/app/settings/_components/licenses.tsx
 #: src/app/settings/_components/version-settings.tsx
@@ -4171,6 +4195,7 @@ msgstr "Recap"
 msgid "Recaps"
 msgstr "Recaps"
 
+#: src/features/live-tv/iptv-live.ts
 #: src/features/live-tv/live-tv.ts
 msgid "Recent"
 msgstr "Recent"
@@ -4194,6 +4219,7 @@ msgid "Red"
 msgstr "Red"
 
 #: src/app/item/_components/no-details.tsx
+#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/components/media/no-catalogs.tsx
 msgid "Refresh"
 msgstr "Refresh"
@@ -4231,6 +4257,7 @@ msgstr "Remind me"
 msgid "Reminder"
 msgstr "Reminder"
 
+#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/live-tv/page.tsx
 msgid "Reminder removed"
 msgstr "Reminder removed"
@@ -4681,6 +4708,10 @@ msgstr "Server address"
 msgid "server error"
 msgstr "server error"
 
+#: src/app/live-tv/_components/iptv-live-tv.tsx
+msgid "Server TV"
+msgstr "Server TV"
+
 #: src/features/player/options.tsx
 msgid "Set by hand"
 msgstr "Set by hand"
@@ -4793,7 +4824,6 @@ msgstr "Shown"
 
 #: src/app/discover/page.tsx
 #: src/app/favourites/page.tsx
-#: src/app/search/page.tsx
 #: src/components/media/kind-tabs.tsx
 #: src/components/media/random-pick.tsx
 #: src/lib/format.ts
@@ -5891,11 +5921,11 @@ msgid "Titles, synopses and version names stay in the language the server sends.
 msgstr "Titles, synopses and version names stay in the language the server sends."
 
 #: src/app/calendar/page.tsx
-#: src/app/live-tv/page.tsx
+#: src/app/live-tv/_components/day-picker.tsx
 msgid "Today"
 msgstr "Today"
 
-#: src/app/live-tv/page.tsx
+#: src/app/live-tv/_components/day-picker.tsx
 msgid "Tomorrow"
 msgstr "Tomorrow"
 
@@ -6334,14 +6364,12 @@ msgid "Watch parties"
 msgstr "Watch parties"
 
 #: src/app/item/_components/actions.tsx
-#: src/components/shell/layout.tsx
 #: src/features/party/party-sheet.tsx
 #: src/features/player/options.tsx
 msgid "Watch party"
 msgstr "Watch party"
 
 #: src/app/item/_components/actions.tsx
-#: src/components/shell/layout.tsx
 #: src/features/party/in-party.tsx
 #: src/features/party/party-sheet.tsx
 #: src/features/player/options.tsx
@@ -6579,7 +6607,7 @@ msgstr "Year"
 msgid "Yellow"
 msgstr "Yellow"
 
-#: src/app/live-tv/page.tsx
+#: src/app/live-tv/_components/day-picker.tsx
 msgid "Yesterday"
 msgstr "Yesterday"
 
@@ -6601,6 +6629,7 @@ msgstr "You can change this later in Settings, under About."
 msgid "You left the party."
 msgstr "You left the party."
 
+#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/live-tv/page.tsx
 msgid "You'll be reminded at {time}"
 msgstr "You'll be reminded at {time}"

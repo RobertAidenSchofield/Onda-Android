@@ -60,9 +60,10 @@ export const to = {
       name,
       startMs,
       request,
-    }: { name?: string; startMs?: number; request?: string } = {}
+      live,
+    }: { name?: string; startMs?: number; request?: string; live?: boolean } = {}
   ) =>
-    `/play/link?url=${encodeURIComponent(text)}${name ? `&name=${encodeURIComponent(name)}` : ''}${startMs ? `&start=${Math.round(startMs)}` : ''}${request ? `&request=${encodeURIComponent(request)}` : ''}`,
+    `/play/link?url=${encodeURIComponent(text)}${name ? `&name=${encodeURIComponent(name)}` : ''}${startMs ? `&start=${Math.round(startMs)}` : ''}${request ? `&request=${encodeURIComponent(request)}` : ''}${live ? '&live=1' : ''}`,
 };
 
 /** An episode has no page of its own; it opens its show at its season. */

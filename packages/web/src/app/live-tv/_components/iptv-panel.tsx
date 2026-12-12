@@ -15,8 +15,9 @@ import { TextInput } from '@aiostreams/ui/text-input';
 import { cn } from '@aiostreams/ui/core/styling';
 import { toast } from 'sonner';
 import { PageBody, PageHeader } from '@/components/shell/page';
-import { navigate, to } from '@/lib/paths';
+import { playIptv } from '@/features/live-tv/iptv-live';
 import {
+  logoSrc,
   useIptvStore,
   type IptvChannel,
 } from '@/features/live-tv/iptv-store';
@@ -26,8 +27,11 @@ const FAVOURITES = '__favs__';
 
 export function IptvPanel({
   onBackToServer,
+  onBack,
 }: {
   onBackToServer?: () => void;
+  /** Back to the playlists' guide. */
+  onBack?: () => void;
 }) {
   const store = useIptvStore();
   const [selectedGroup, setSelectedGroup] = React.useState<string>(ALL);
@@ -78,7 +82,7 @@ export function IptvPanel({
   }, [store.channels, selectedGroup, favSet, search]);
 
   const playChannel = (channel: IptvChannel) => {
-    navigate(to.link(channel.url));
+    playIptv(channel.url, channel.name);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -109,6 +113,11 @@ export function IptvPanel({
         title="Live TV"
         actions={
           <div className="flex items-center gap-2">
+            {onBack && (
+              <Button size="sm" intent="white" rounded onClick={onBack}>
+                Guide
+              </Button>
+            )}
             {onBackToServer && (
               <Button
                 size="sm"
@@ -376,7 +385,7 @@ export function IptvPanel({
                     <div className="flex h-11 w-11 flex-none items-center justify-center overflow-hidden rounded-lg bg-black/40">
                       {ch.logo ? (
                         <img
-                          src={ch.logo}
+                          src={logoSrc(ch.logo)}
                           alt=""
                           loading="lazy"
                           className="h-full w-full object-contain p-1"

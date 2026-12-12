@@ -58,11 +58,14 @@ export function LinkPage({
   text,
   name,
   startMs,
+  live,
   mini,
 }: {
   text: string;
   name?: string;
   startMs?: number;
+  /** A live channel, played without a seek bar and rejoined when it drops. */
+  live?: boolean;
   mini: boolean;
 }) {
   const link = React.useMemo(() => {
@@ -102,7 +105,8 @@ export function LinkPage({
         <LinkPlayer
           name={link.name}
           url={link.kind === 'url' ? link.url : link.path}
-          startMs={startMs}
+          startMs={live ? 0 : startMs}
+          live={live}
           view={view}
         />
       );
@@ -376,6 +380,7 @@ interface LinkPlayerProps {
   view: LinkView;
   /** Loads it again from there. */
   onReload?(positionMs: number): void;
+  live?: boolean;
 }
 
 function LinkPlayer(props: LinkPlayerProps) {
@@ -393,6 +398,7 @@ function PlayedLink({
   view,
   onReload,
   prefs,
+  live,
 }: LinkPlayerProps & { prefs: PlaybackPrefs }) {
   const { client } = useSession();
   const video = React.useRef<HTMLVideoElement>(null);
@@ -403,7 +409,10 @@ function PlayedLink({
   const [subtitleStyle] = useSetting(settings.subtitle.style);
   const item = React.useMemo(() => linkItem(name), [name]);
   // No id, so nothing is kept for a link, such as a subtitle delay.
-  const source = React.useMemo((): SourceInfo => ({ Name: name }), [name]);
+  const source = React.useMemo(
+    (): SourceInfo => ({ Name: name, ...(live && { IsInfiniteStream: true }) }),
+    [name, live]
+  );
   const player = usePlayer(engines, {
     client,
     item,

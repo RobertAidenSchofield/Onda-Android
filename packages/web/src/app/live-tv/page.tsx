@@ -1,7 +1,6 @@
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
-import { cn } from '@aiostreams/ui/core/styling';
 import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
 import { Skeleton } from '@aiostreams/ui/skeleton';
 import { LuffyError } from '@aiostreams/ui/shared/luffy-error';
@@ -30,7 +29,7 @@ import {
   type LiveView,
 } from '@/features/live-tv/live-tv';
 import { currentHost } from '@/lib/hosts';
-import { airTime, dayLabel } from '@/lib/format';
+import { airTime } from '@/lib/format';
 import { toast } from 'sonner';
 import { lastVersions } from '@/lib/playback/sources';
 import {
@@ -52,10 +51,9 @@ import {
 } from '@/lib/input';
 import { NumberEntry, useNumberEntry } from '@/features/live-tv/channel-number';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
-import { PAGE_TOP, PageHeader, PageMessage } from '@/components/shell/page';
+import { PageHeader, PageMessage } from '@/components/shell/page';
 import { fitsAsPills, PillTabs } from '@/components/pill-tabs';
 import { Combobox } from '@aiostreams/ui/combobox';
-import { Select } from '@aiostreams/ui/select';
 import { useVersionPicker } from '@/features/versions/version-picker';
 import {
   BATCH,
@@ -69,69 +67,18 @@ import {
 } from './_components/channel-details';
 import { Guide, GuidePlaceholder, programmeAt } from './_components/guide';
 import { IptvPanel } from './_components/iptv-panel';
+import { IptvLiveTv } from './_components/iptv-live-tv';
+import { useIptvStore } from '@/features/live-tv/iptv-store';
+import { PAGE, WIDE } from './_components/page-frame';
+import { DayPicker, dayName, dayOffsets, midnight } from './_components/day-picker';
 
-const WIDE = '(min-width: 1024px)';
 const OWN_GROUPS = new Set([FAVOURITES, RECENT, ALL]);
 /** How many more pages a typed number, or a return, loads to find its channel. */
 const NUMBER_PAGES = 20;
 const DAY_MS = 86_400_000;
-/** The days ahead the guide offers, as far as servers keep programmes. */
-const GUIDE_DAYS = 7;
 /** Moving through the list waits this long before the details follow. */
 const DETAILS_DELAY_MS = 150;
 
-/** The window less the bars around the page, so only the list scrolls. */
-const PAGE_HEIGHT =
-  'h-[calc(100dvh-var(--nav-bar)-var(--mini-bar,0px)-var(--top-bar,0px))]';
-const PAGE = cn(
-  'relative z-[1] flex flex-col gap-4 px-4 lg:ps-0 lg:pe-10',
-  PAGE_TOP,
-  PAGE_HEIGHT
-);
-
-const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
-
-function dayName(offset: number, dayStart: number): string {
-  if (offset === 0) return t`Today`;
-  if (offset === 1) return t`Tomorrow`;
-  if (offset === -1) return t`Yesterday`;
-  return dayLabel(new Date(dayStart).toISOString());
-}
-
-/** Days from today the guide covers, by the server's range where it has one. */
-function dayOffsets(
-  today: number,
-  range: { from: number; to: number } | undefined
-): number[] {
-  const count = (from: number, to: number) => Math.round((to - from) / DAY_MS);
-  const back =
-    range && range.from < today ? count(midnight(range.from), today) : 0;
-  const ahead = range && range.to > today ? count(today, range.to) : GUIDE_DAYS;
-  return Array.from({ length: back + ahead }, (_, i) => i - back);
-}
-
-function DayPicker({
-  days,
-  value,
-  onChange,
-}: {
-  days: { value: number; label: string }[];
-  value: number;
-  onChange(offset: number): void;
-}) {
-  return (
-    <div className="w-44">
-      <Select
-        data-ui="live-day-picker"
-        aria-label={t`Day`}
-        className="rounded-full"
-        options={days.map((d) => ({ value: String(d.value), label: d.label }))}
-        value={String(value)}
-        onValueChange={(next) => next && onChange(Number(next))}
-      />
-    </div>
-  );
-}
 
 export function LiveTvPage({
   group: requested,
@@ -191,7 +138,12 @@ export function LiveTvPage({
     [reminders.list]
   );
   const [dayOffset, setDayOffset] = React.useState(0);
-  const [showIptv, setShowIptv] = React.useState(false);
+  // The app's own playlists: their guide, or the panel that adds them.
+  const [showIptv, setShowIptv] = React.useState<false | 'guide' | 'manage'>(
+    false
+  );
+  const iptv = useIptvStore();
+  const hasIptv = iptv.channels.length > 0;
   const today = midnight(now);
   const dayStart = new Date(today).setDate(
     new Date(today).getDate() + dayOffset
@@ -406,8 +358,23 @@ export function LiveTvPage({
         <LuffyError title={t`Could not load Live TV`} />
       </PageMessage>
     );
-  if (!view.isLoading && !view.data) return <IptvPanel />;
-  if (showIptv) return <IptvPanel onBackToServer={() => setShowIptv(false)} />;
+  const noServer = !view.isLoading && !view.data;
+  const toServer = noServer ? undefined : () => setShowIptv(false);
+  if (noServer || showIptv) {
+    if (hasIptv && showIptv !== 'manage')
+      return (
+        <IptvLiveTv
+          onManage={() => setShowIptv('manage')}
+          onServer={toServer}
+        />
+      );
+    return (
+      <IptvPanel
+        onBackToServer={toServer}
+        onBack={hasIptv ? () => setShowIptv('guide') : undefined}
+      />
+    );
+  }
 
   const loading = pages.isLoading || view.isLoading;
   const days = dayOffsets(today, guideRange).map((offset) => ({
@@ -443,7 +410,7 @@ export function LiveTvPage({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowIptv(true)}
+              onClick={() => setShowIptv('guide')}
               className="rounded-full bg-white/[0.08] px-3.5 py-1.5 text-sm font-medium text-white/90 transition-colors hover:bg-white/[0.15]"
             >
               My IPTV
