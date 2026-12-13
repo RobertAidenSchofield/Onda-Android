@@ -1,304 +1,229 @@
+import { t } from '@lingui/core/macro';
+import { Trans } from '@lingui/react/macro';
 import React from 'react';
-import { BiHide, BiPlay, BiRefresh, BiShow, BiTrophy } from 'react-icons/bi';
+import { BiHide, BiRefresh, BiShow, BiTrophy } from 'react-icons/bi';
+import { Button } from '@aiostreams/ui/button';
 import { cn } from '@aiostreams/ui/core/styling';
 import { PAGE_TOP, PageHeader } from '@/components/shell/page';
-import { useLineup } from '@/features/live-tv/live-tv';
-import { navigate, to } from '@/lib/paths';
+import { PillTabs } from '@/components/pill-tabs';
+import { dayLabel } from '@/lib/format';
+import type { BaseItemDto } from '@/lib/jellyfin/types';
+import { useSession } from '@/lib/jellyfin/session';
+import { extrasOf, playIptv, useIptvLive } from '@/features/live-tv/iptv-live';
+import { noteChannelPlayed } from '@/features/live-tv/live-tv';
+import { FixtureCard } from '@/features/sports/fixture-card';
+import { GameDetail } from '@/features/sports/game-detail';
 import {
   SPORTS_LEAGUES,
-  matchChannelForFixture,
+  displayOrder,
   useScoreboards,
   useSportsPreferences,
   type SportsFixture,
 } from '@/features/sports/sports';
 
-type FilterTab = 'all' | 'live' | string;
+type Segment = 'yesterday' | 'today' | 'upcoming';
 
+const DAY_MS = 86_400_000;
+const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+
+/** The span a segment covers, as the Apple app's hub has it. */
+function rangeOf(segment: Segment, now: number): [number, number] {
+  const today = midnight(now);
+  if (segment === 'yesterday') return [today - DAY_MS, today];
+  if (segment === 'today') return [today, today + DAY_MS];
+  return [now, today + 7 * DAY_MS];
+}
+
+interface Group {
+  id: string;
+  title: string;
+  logo?: string;
+  fixtures: SportsFixture[];
+  oneLeague: boolean;
+}
+
+function dayTitle(at: number, now: number): string {
+  const day = midnight(at);
+  const today = midnight(now);
+  if (day === today) return t`Today`;
+  if (day === today + DAY_MS) return t`Tomorrow`;
+  return dayLabel(new Date(at).toISOString());
+}
+
+/** Upcoming by day; Yesterday and Today by league, in the order followed. */
+function groupsOf(
+  fixtures: SportsFixture[],
+  segment: Segment,
+  followed: string[],
+  now: number
+): Group[] {
+  if (segment === 'upcoming') {
+    const byDay = new Map<number, SportsFixture[]>();
+    for (const f of fixtures) {
+      const day = midnight(f.startMs);
+      byDay.set(day, [...(byDay.get(day) ?? []), f]);
+    }
+    return [...byDay.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([day, list]) => ({
+        id: `day-${day}`,
+        title: dayTitle(day, now),
+        fixtures: list.sort(displayOrder),
+        oneLeague: false,
+      }));
+  }
+  return followed.flatMap((id) => {
+    const list = fixtures.filter((f) => f.leagueId === id).sort(displayOrder);
+    const league = SPORTS_LEAGUES.find((l) => l.id === id);
+    return list.length && league
+      ? [{ id, title: league.name, logo: list[0].leagueLogo, fixtures: list, oneLeague: true }]
+      : [];
+  });
+}
+
+/**
+ * Match Scores as Apple TV lays them out: Yesterday, Today and Upcoming, the
+ * followed leagues' games in rails with live ones first, and each game opening
+ * on the channels whose guide carries it.
+ */
 export function SportsPage() {
-  const { followed, toggleLeague, hideScores, toggleHideScores } =
-    useSportsPreferences();
+  const { user } = useSession();
+  const { followed, toggleLeague, hideScores, toggleHideScores } = useSportsPreferences();
   const { fixtures, isLoading, refetchAll } = useScoreboards(followed);
-  const lineup = useLineup();
-  const [filter, setFilter] = React.useState<FilterTab>('all');
-  const [editingLeagues, setEditingLeagues] = React.useState(false);
+  const live = useIptvLive(fixtures);
+  const [segment, setSegment] = React.useState<Segment>('today');
+  const [editing, setEditing] = React.useState(false);
+  const [openId, setOpenId] = React.useState<string | null>(null);
+  const now = Date.now();
 
-  const visible = React.useMemo(() => {
-    if (filter === 'all') return fixtures;
-    if (filter === 'live') return fixtures.filter((f) => f.state === 'live');
-    return fixtures.filter((f) => f.leagueId === filter);
-  }, [fixtures, filter]);
-
-  const liveCount = React.useMemo(
-    () => fixtures.filter((f) => f.state === 'live').length,
-    [fixtures]
+  const [from, to] = rangeOf(segment, now);
+  const shown = fixtures.filter(
+    (f) => (f.startMs >= from && f.startMs < to) || (segment !== 'yesterday' && f.state === 'live')
   );
+  const groups = groupsOf(shown, segment, followed, now);
+  const open = openId ? (fixtures.find((f) => f.id === openId) ?? null) : null;
+  const liveCount = fixtures.filter((f) => f.state === 'live').length;
+
+  const watch = (channel: BaseItemDto) => {
+    const url = extrasOf(channel)?.url;
+    if (!url) return;
+    noteChannelPlayed(user.Id!, channel.Id!);
+    setOpenId(null);
+    playIptv(url, channel.Name ?? '');
+  };
 
   return (
     <div
+      data-ui="sports"
       className={cn(
-        'relative z-[1] flex min-h-screen flex-col gap-5 px-4 pb-24 lg:pe-10 lg:ps-0',
+        'relative z-[1] flex min-h-screen flex-col gap-6 px-4 pb-24 lg:pe-10 lg:ps-0',
         PAGE_TOP
       )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <PageHeader title="Match Scores" />
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            data-focus="own"
-            onClick={toggleHideScores}
-            className="inline-flex h-10 items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 text-sm font-medium text-white transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-[--ring]"
-          >
-            {hideScores ? <BiShow className="text-lg" /> : <BiHide className="text-lg" />}
-            <span>{hideScores ? 'Show scores' : 'Hide scores'}</span>
-          </button>
-          <button
-            type="button"
-            data-focus="own"
-            onClick={() => setEditingLeagues((v) => !v)}
-            className={cn(
-              'inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-[--ring]',
-              editingLeagues
-                ? 'border-[--ring] bg-white text-gray-950'
-                : 'border-white/15 bg-white/10 text-white hover:bg-white/15'
-            )}
-          >
-            <BiTrophy className="text-lg" />
-            <span>Leagues</span>
-          </button>
-          <button
-            type="button"
-            data-focus="own"
-            onClick={refetchAll}
-            className="inline-flex h-10 items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 text-sm font-medium text-white transition-colors hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-[--ring]"
-          >
-            <BiRefresh className={cn('text-lg', isLoading && 'animate-spin')} />
-            <span>Refresh</span>
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title={<Trans>Match Scores</Trans>}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <PillTabs
+              name="sports-segment"
+              options={[
+                { value: 'yesterday' as const, label: t`Yesterday` },
+                {
+                  value: 'today' as const,
+                  label: t`Today`,
+                  note: liveCount ? t`${liveCount} live` : undefined,
+                },
+                { value: 'upcoming' as const, label: t`Upcoming` },
+              ]}
+              value={segment}
+              onChange={setSegment}
+            />
+            <Button
+              size="sm"
+              intent="gray-subtle"
+              rounded
+              leftIcon={hideScores ? <BiShow className="text-lg" /> : <BiHide className="text-lg" />}
+              onClick={toggleHideScores}
+            >
+              {hideScores ? <Trans>Show scores</Trans> : <Trans>Hide scores</Trans>}
+            </Button>
+            <Button
+              size="sm"
+              intent={editing ? 'white' : 'gray-subtle'}
+              rounded
+              leftIcon={<BiTrophy className="text-lg" />}
+              onClick={() => setEditing((v) => !v)}
+            >
+              <Trans>Leagues</Trans>
+            </Button>
+            <Button
+              size="sm"
+              intent="gray-subtle"
+              rounded
+              loading={isLoading}
+              leftIcon={<BiRefresh className="text-lg" />}
+              onClick={refetchAll}
+            >
+              <Trans>Refresh</Trans>
+            </Button>
+          </div>
+        }
+      />
 
-      {/* Optional League Follow Picker */}
-      {editingLeagues && (
-        <div className="flex flex-wrap gap-2 rounded-2xl border border-white/10 bg-white/[0.05] p-4">
+      {editing && (
+        <div className="flex flex-wrap gap-2 rounded-2xl bg-white/[0.05] p-4">
           {SPORTS_LEAGUES.map((league) => {
-            const active = followed.includes(league.id);
+            const on = followed.includes(league.id);
             return (
-              <button
+              <Button
                 key={league.id}
-                type="button"
-                data-focus="own"
+                size="sm"
+                rounded
+                intent={on ? 'white' : 'gray-subtle'}
+                aria-pressed={on}
                 onClick={() => toggleLeague(league.id)}
-                className={cn(
-                  'inline-flex h-9 items-center rounded-full border px-3.5 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-[--ring]',
-                  active
-                    ? 'border-[--ring] bg-[rgb(var(--color-brand-500))] text-white'
-                    : 'border-white/10 bg-white/5 text-gray-300 hover:text-white'
-                )}
               >
                 {league.name}
-              </button>
+              </Button>
             );
           })}
         </div>
       )}
 
-      {/* Filter Pills */}
-      <div className="flex flex-wrap items-center gap-2">
-        <FilterPill
-          label="All"
-          active={filter === 'all'}
-          onClick={() => setFilter('all')}
-        />
-        <FilterPill
-          label={liveCount > 0 ? `Live (${liveCount})` : 'Live'}
-          active={filter === 'live'}
-          live={liveCount > 0}
-          onClick={() => setFilter('live')}
-        />
-        {SPORTS_LEAGUES.filter((l) => followed.includes(l.id)).map((league) => (
-          <FilterPill
-            key={league.id}
-            label={league.shortName}
-            active={filter === league.id}
-            onClick={() => setFilter(league.id)}
-          />
-        ))}
-      </div>
-
-      {/* Fixtures Grid */}
-      {visible.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-10 text-center text-sm text-gray-400">
-          {isLoading
-            ? 'Loading live scoreboards…'
-            : 'No matches scheduled right now for the selected filter.'}
-        </div>
+      {groups.length === 0 ? (
+        <p className="py-24 text-center text-lg text-[--muted]">
+          {isLoading ? <Trans>Loading games…</Trans> : <Trans>No games</Trans>}
+        </p>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {visible.map((fixture) => {
-            const channel = matchChannelForFixture(fixture, lineup);
-            return (
-              <FixtureCard
-                key={fixture.id}
-                fixture={fixture}
-                hideScores={hideScores}
-                channelName={channel?.Name ?? undefined}
-                onWatch={() => {
-                  if (channel?.Id) {
-                    navigate(to.play(channel.Id, channel.Id));
-                  } else {
-                    navigate(to.live());
-                  }
-                }}
-              />
-            );
-          })}
-        </div>
+        groups.map((group) => (
+          <section key={group.id} data-ui="sports-rail" className="flex flex-col gap-3">
+            <h2 className="flex items-center gap-2 text-sm font-bold text-[--muted]">
+              {group.logo && <img src={group.logo} alt="" className="size-5 object-contain" />}
+              {group.title}
+            </h2>
+            <div className="-mx-2 flex gap-5 overflow-x-auto px-2 py-2 [scrollbar-width:none]">
+              {group.fixtures.map((fixture) => (
+                <FixtureCard
+                  key={fixture.id}
+                  fixture={fixture}
+                  hideScores={hideScores}
+                  showLeague={!group.oneLeague}
+                  channels={live.channelsFor(fixture).length}
+                  onSelect={() => setOpenId(fixture.id)}
+                />
+              ))}
+            </div>
+          </section>
+        ))
       )}
-    </div>
-  );
-}
 
-function FilterPill({
-  label,
-  active,
-  live,
-  onClick,
-}: {
-  label: string;
-  active: boolean;
-  live?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      data-focus="own"
-      onClick={onClick}
-      className={cn(
-        'inline-flex h-9 items-center gap-2 rounded-full border px-4 text-xs font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-[--ring]',
-        active
-          ? 'border-white bg-white text-gray-950'
-          : 'border-white/10 bg-white/[0.07] text-gray-300 hover:text-white'
-      )}
-    >
-      {live && <span className="h-2 w-2 rounded-full bg-red-500" />}
-      <span>{label}</span>
-    </button>
-  );
-}
-
-function FixtureCard({
-  fixture,
-  hideScores,
-  channelName,
-  onWatch,
-}: {
-  fixture: SportsFixture;
-  hideScores: boolean;
-  channelName?: string;
-  onWatch: () => void;
-}) {
-  const isLive = fixture.state === 'live';
-  const startLabel = new Date(fixture.startMs).toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-
-  return (
-    <button
-      type="button"
-      data-focus="own"
-      onClick={onWatch}
-      className="flex flex-col gap-4 rounded-2xl border border-white/10 bg-white/[0.05] p-5 text-left transition-transform hover:bg-white/[0.08] focus-visible:scale-[1.02] focus-visible:border-white focus-visible:ring-2 focus-visible:ring-[--ring]"
-    >
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span
-          className={cn(
-            'inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-semibold',
-            isLive
-              ? 'bg-red-500/20 text-red-300'
-              : 'bg-white/10 text-gray-300'
-          )}
-        >
-          {isLive && <span className="h-1.5 w-1.5 rounded-full bg-red-500" />}
-          <span>{fixture.statusText || startLabel}</span>
-        </span>
-
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-[11px] text-gray-400">
-            {fixture.leagueName}
-          </span>
-          {(channelName || fixture.broadcasts[0]) && (
-            <span className="inline-flex h-6 items-center gap-1 rounded-full bg-[rgb(var(--color-brand-500))]/25 px-2.5 text-[11px] font-semibold text-[#C6BFFF]">
-              <BiPlay className="text-sm" />
-              <span className="max-w-[110px] truncate">
-                {channelName ?? fixture.broadcasts[0]}
-              </span>
-            </span>
-          )}
-        </div>
-      </div>
-
-      {fixture.home || fixture.away ? (
-        <div className="flex flex-col gap-2.5">
-          {fixture.home && (
-            <TeamRow
-              name={fixture.home.name}
-              logo={fixture.home.logo}
-              score={hideScores || fixture.state === 'scheduled' ? undefined : fixture.home.score}
-              winner={fixture.home.winner}
-            />
-          )}
-          {fixture.away && (
-            <TeamRow
-              name={fixture.away.name}
-              logo={fixture.away.logo}
-              score={hideScores || fixture.state === 'scheduled' ? undefined : fixture.away.score}
-              winner={fixture.away.winner}
-            />
-          )}
-        </div>
-      ) : (
-        <div className="text-sm font-semibold text-white">{fixture.name}</div>
-      )}
-    </button>
-  );
-}
-
-function TeamRow({
-  name,
-  logo,
-  score,
-  winner,
-}: {
-  name: string;
-  logo?: string;
-  score?: string;
-  winner?: boolean;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/10 p-1">
-          {logo ? (
-            <img src={logo} alt="" loading="lazy" className="h-full w-full object-contain" />
-          ) : null}
-        </div>
-        <span
-          className={cn(
-            'truncate text-sm font-semibold',
-            winner ? 'text-white' : 'text-gray-200'
-          )}
-        >
-          {name}
-        </span>
-      </div>
-      {score !== undefined && (
-        <span className="font-mono text-base font-bold tabular-nums text-white">
-          {score}
-        </span>
-      )}
+      <GameDetail
+        fixture={open}
+        channels={open ? live.channelsFor(open) : []}
+        hideScores={hideScores}
+        onWatch={watch}
+        onClose={() => setOpenId(null)}
+      />
     </div>
   );
 }

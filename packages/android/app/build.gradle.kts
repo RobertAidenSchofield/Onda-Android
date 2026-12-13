@@ -37,7 +37,7 @@ android {
         versionName = providers.gradleProperty("aiostreams.version")
             .orElse(providers.fileContents(rootProject.layout.projectDirectory.file("version.txt")).asText.map(String::trim))
             .get()
-        versionCode = providers.gradleProperty("aiostreams.versionCode").map(String::toInt).getOrElse(29)
+        versionCode = providers.gradleProperty("aiostreams.versionCode").map(String::toInt).getOrElse(30)
         buildConfigField("String", "WEB_URL", "\"\"")
         val feed = providers.gradleProperty("aiostreams.updateFeed")
             .getOrElse("https://github.com/RobertAidenSchofield/Onda-Android/releases/download")

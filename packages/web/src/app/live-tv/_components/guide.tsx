@@ -19,7 +19,7 @@ import { OVERSCAN, useKeyFocus } from '@/features/live-tv/channel-list';
 import { useOpenItemMenu } from '@/components/media/item-menu';
 
 const ROW = 64;
-const RULER = 32;
+const RULER = 40;
 const CHANNEL_COLUMN = 264;
 const PX_PER_MINUTE = 5;
 const MINUTE = 60_000;
@@ -109,6 +109,9 @@ export function Guide({
   reminded,
   menu = true,
   hideScores,
+  corner,
+  earliest,
+  onLeaveStart,
   className,
 }: {
   channels: BaseItemDto[];
@@ -128,6 +131,14 @@ export function Guide({
   menu?: boolean;
   /** Keeps matched fixtures' scores back. */
   hideScores?: boolean;
+  /** Drawn in the corner above the channels, such as the group shown. */
+  corner?: React.ReactNode;
+  /**
+   * The earliest the keys go, epoch millis; Left from there calls
+   * `onLeaveStart`, as an IPTV player opens its groups.
+   */
+  earliest?: number;
+  onLeaveStart?: () => void;
   className?: string;
 }) {
   const scroller = React.useRef<HTMLDivElement>(null);
@@ -222,6 +233,10 @@ export function Guide({
   const go = (row: number, at = focus.at) =>
     setFocus({ row: Math.max(0, Math.min(total - 1, row)), at });
   const step = (sign: number) => {
+    if (sign < 0 && onLeaveStart) {
+      const from = Math.max(earliest ?? dayStart, dayStart);
+      if ((focused ? focusStart : focus.at - HALF_HOUR) <= from) return onLeaveStart();
+    }
     const programmes = focusChannel && schedules.get(focusChannel.Id!);
     if (!programmes?.length || !focused) {
       const at = focus.at + sign * HALF_HOUR;
@@ -239,6 +254,8 @@ export function Guide({
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
+    // A control in the corner keeps its own keys.
+    if (e.target !== e.currentTarget) return;
     const pageRows = Math.max(1, Math.floor((view.height - RULER) / ROW) - 1);
     switch (e.key) {
       case 'ArrowDown':
@@ -338,7 +355,7 @@ export function Guide({
       }}
     >
       <div className="relative" style={{ width, height: RULER + total * ROW }}>
-        <Ruler dayStart={dayStart} left={left} right={right} />
+        <Ruler dayStart={dayStart} left={left} right={right} corner={corner} />
         {rows}
         {nowX !== null && (
           <div
@@ -361,10 +378,12 @@ const Ruler = React.memo(function Ruler({
   dayStart,
   left,
   right,
+  corner,
 }: {
   dayStart: number;
   left: number;
   right: number;
+  corner?: React.ReactNode;
 }) {
   const marks: React.ReactNode[] = [];
   for (let at = dayStart; at < dayStart + DAY; at += HALF_HOUR) {
@@ -388,9 +407,11 @@ const Ruler = React.memo(function Ruler({
     >
       {marks}
       <div
-        className="sticky start-0 z-[1] h-full bg-[--background]"
+        className="sticky start-0 z-[1] flex h-full items-center bg-[--background]"
         style={{ width: CHANNEL_COLUMN }}
-      />
+      >
+        {corner}
+      </div>
     </div>
   );
 });

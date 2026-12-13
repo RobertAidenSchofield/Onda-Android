@@ -126,6 +126,10 @@ msgstr "{height}%"
 msgid "{help} {bytes}."
 msgstr "{help} {bytes}."
 
+#: src/features/sports/fixture-card.tsx
+msgid "{home} versus {away}"
+msgstr "{home} versus {away}"
+
 #: src/features/party/not-in-party.tsx
 msgid "{host}'s party"
 msgstr "{host}'s party"
@@ -154,10 +158,15 @@ msgstr "{key} is taken by {taken}"
 
 #: src/app/downloads/page.tsx
 #: src/app/live-tv/_components/channel-details.tsx
+#: src/app/live-tv/_components/iptv-guide-parts.tsx
 #: src/components/media/card-preview.tsx
 #: src/components/media/episodes.tsx
 msgid "{left} left"
 msgstr "{left} left"
+
+#: src/app/sports/page.tsx
+msgid "{liveCount} live"
+msgstr "{liveCount} live"
 
 #: src/features/party/not-in-party.tsx
 msgid "{members, plural, one {# watching} other {# watching}}"
@@ -1105,12 +1114,15 @@ msgstr "Channel"
 msgid "Channel down"
 msgstr "Channel down"
 
+#: src/features/sports/game-detail.tsx
+msgid "Channel name matches"
+msgstr "Channel name matches"
+
 #: src/lib/input/keys.ts
 msgid "Channel up"
 msgstr "Channel up"
 
 #: src/app/favourites/page.tsx
-#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/live-tv/page.tsx
 #: src/app/search/page.tsx
 #: src/app/settings/audio.tsx
@@ -2032,6 +2044,10 @@ msgstr "Filter"
 msgid "Filter versions"
 msgstr "Filter versions"
 
+#: src/features/sports/fixture-card.tsx
+msgid "Final"
+msgstr "Final"
+
 #: src/app/settings/playback.tsx
 msgid "Find versions when a title opens"
 msgstr "Find versions when a title opens"
@@ -2202,7 +2218,6 @@ msgstr "Green"
 msgid "Grey"
 msgstr "Grey"
 
-#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/live-tv/page.tsx
 #: src/app/settings/_components/version-settings.tsx
 msgid "Group"
@@ -2212,7 +2227,7 @@ msgstr "Group"
 msgid "Group by day"
 msgstr "Group by day"
 
-#: src/app/live-tv/_components/iptv-live-tv.tsx
+#: src/app/live-tv/_components/iptv-guide-parts.tsx
 #: src/app/live-tv/page.tsx
 msgid "Groups"
 msgstr "Groups"
@@ -2222,6 +2237,10 @@ msgstr "Groups"
 #: src/app/live-tv/page.tsx
 msgid "Guide"
 msgstr "Guide"
+
+#: src/features/sports/game-detail.tsx
+msgid "Guide lists this game"
+msgstr "Guide lists this game"
 
 #: src/app/settings/player.tsx
 msgid "Hardware decoding"
@@ -2295,6 +2314,10 @@ msgstr "Hide episodes"
 #: src/features/party/in-party.tsx
 msgid "Hide QR code"
 msgstr "Hide QR code"
+
+#: src/app/sports/page.tsx
+msgid "Hide scores"
+msgstr "Hide scores"
 
 #. Holding the next key down, as in Hold + Enter
 #: src/lib/input/keys.ts
@@ -2591,6 +2614,10 @@ msgstr "Large"
 msgid "Later"
 msgstr "Later"
 
+#: src/app/sports/page.tsx
+msgid "Leagues"
+msgstr "Leagues"
+
 #: src/app.tsx
 msgid "Leave {from} to add {adding}?"
 msgstr "Leave {from} to add {adding}?"
@@ -2659,6 +2686,7 @@ msgstr "Link quick filters someone shares. They stay up to date with their autho
 msgid "Liquid glass"
 msgstr "Liquid glass"
 
+#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/settings/browsing.tsx
 msgid "List"
 msgstr "List"
@@ -2680,12 +2708,12 @@ msgid "Lists versions this device downloads from usenet itself, from the servers
 msgstr "Lists versions this device downloads from usenet itself, from the servers your setup names. Its connections count toward each server's limit."
 
 #: src/features/player/live.tsx
+#: src/features/sports/fixture-card.tsx
 #: src/features/sports/match-badge.tsx
 msgid "Live"
 msgstr "Live"
 
 #: src/app/home/page.tsx
-#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/live-tv/page.tsx
 #: src/app/settings/browsing.tsx
 #: src/app/settings/interface.tsx
@@ -2697,6 +2725,14 @@ msgstr "Live TV"
 #: src/features/party/in-party.tsx
 msgid "Loading"
 msgstr "Loading"
+
+#: src/app/sports/page.tsx
+msgid "Loading games…"
+msgstr "Loading games…"
+
+#: src/app/live-tv/_components/iptv-live-tv.tsx
+msgid "Loading the guide…"
+msgstr "Loading the guide…"
 
 #: src/app/settings/_components/pack-list.tsx
 #: src/app/settings/streaming.tsx
@@ -2782,6 +2818,10 @@ msgstr "Marked as watched"
 #: src/app/history/page.tsx
 msgid "Marked unwatched"
 msgstr "Marked unwatched"
+
+#: src/app/sports/page.tsx
+msgid "Match Scores"
+msgstr "Match Scores"
 
 #: src/app/settings/player.tsx
 msgid "Match the video's frame rate"
@@ -2970,6 +3010,7 @@ msgstr "New code"
 msgid "New playlist"
 msgstr "New playlist"
 
+#: src/app/live-tv/_components/iptv-guide-parts.tsx
 #: src/features/player/controls.tsx
 #: src/features/remote/remote-sheet.tsx
 #: src/lib/i18n.ts
@@ -3048,7 +3089,10 @@ msgstr "No catalogs yet"
 msgid "No channel {typed}"
 msgstr "No channel {typed}"
 
-#: src/app/live-tv/_components/iptv-live-tv.tsx
+#: src/features/sports/game-detail.tsx
+msgid "No channel's guide lists this game yet. Guides often add a game a day or two before it."
+msgstr "No channel's guide lists this game yet. Guides often add a game a day or two before it."
+
 #: src/app/live-tv/page.tsx
 msgid "No channels in this group."
 msgstr "No channels in this group."
@@ -3068,6 +3112,14 @@ msgstr "No episodes to download there"
 #: src/app/favourites/page.tsx
 msgid "No favourite channels yet."
 msgstr "No favourite channels yet."
+
+#: src/app/sports/page.tsx
+msgid "No games"
+msgstr "No games"
+
+#: src/app/live-tv/_components/iptv-guide-parts.tsx
+msgid "No guide information"
+msgstr "No guide information"
 
 #: src/app/settings/cache.tsx
 #: src/app/settings/streaming.tsx
@@ -3239,7 +3291,6 @@ msgid "Nothing marked as a favourite yet."
 msgstr "Nothing marked as a favourite yet."
 
 #: src/app/discover/page.tsx
-#: src/app/live-tv/_components/iptv-live-tv.tsx
 #: src/app/live-tv/page.tsx
 #: src/app/settings/_components/licenses.tsx
 #: src/app/settings/_components/version-settings.tsx
@@ -3331,6 +3382,10 @@ msgstr "Off, the video jumps instead."
 msgid "OK"
 msgstr "OK"
 
+#: src/app/live-tv/_components/iptv-guide-parts.tsx
+msgid "OK again for full screen"
+msgstr "OK again for full screen"
+
 #: src/app/settings/cache.tsx
 msgid "Older ones wait for the server instead. Without a connection, everything saved is shown."
 msgstr "Older ones wait for the server instead. Without a connection, everything saved is shown."
@@ -3366,6 +3421,11 @@ msgstr "On this server"
 #: src/app/settings/interface.tsx
 msgid "On wide screens"
 msgstr "On wide screens"
+
+#: src/features/sports/fixture-card.tsx
+#: src/features/sports/game-detail.tsx
+msgid "On your channels"
+msgstr "On your channels"
 
 #: src/components/shell/usage-stats.tsx
 msgid "Once a day, the app sends an anonymous count with your type of device, system, app version, language, and country and region. Nothing that identifies you or what you watch is kept."
@@ -3610,6 +3670,10 @@ msgstr "Pages and panels take their shades from it. Dark colours read best."
 #: src/app/settings/cache.tsx
 msgid "Pages load from the server again until they are saved anew."
 msgstr "Pages load from the server again until they are saved anew."
+
+#: src/features/sports/game-detail.tsx
+msgid "Part of a multi-game broadcast"
+msgstr "Part of a multi-game broadcast"
 
 #: src/app/settings/audio.tsx
 msgid "Pass surround audio through"
@@ -4220,6 +4284,7 @@ msgstr "Red"
 
 #: src/app/item/_components/no-details.tsx
 #: src/app/live-tv/_components/iptv-live-tv.tsx
+#: src/app/sports/page.tsx
 #: src/components/media/no-catalogs.tsx
 msgid "Refresh"
 msgstr "Refresh"
@@ -4263,6 +4328,7 @@ msgid "Reminder removed"
 msgstr "Reminder removed"
 
 #: src/app/live-tv/_components/channel-details.tsx
+#: src/app/live-tv/_components/iptv-guide-parts.tsx
 msgid "Reminder set"
 msgstr "Reminder set"
 
@@ -4789,6 +4855,10 @@ msgstr "Show reactions over the video"
 #: src/app/settings/cache.tsx
 msgid "Show saved pages for up to"
 msgstr "Show saved pages for up to"
+
+#: src/app/sports/page.tsx
+msgid "Show scores"
+msgstr "Show scores"
 
 #: src/features/player/options.tsx
 msgid "Show subtitles earlier"
@@ -5359,6 +5429,10 @@ msgstr "Table"
 msgid "Taken down from the community site"
 msgstr "Taken down from the community site"
 
+#: src/app/live-tv/_components/iptv-guide-parts.tsx
+msgid "Tap again for full screen"
+msgstr "Tap again for full screen"
+
 #: src/features/player/lock.tsx
 msgid "Tap to unlock"
 msgstr "Tap to unlock"
@@ -5516,6 +5590,15 @@ msgstr "The device is signed in"
 #: src/app/settings/_components/css-items.tsx
 msgid "The file at this address changed since you added it."
 msgstr "The file at this address changed since you added it."
+
+#. placeholder {0}: store.epgError
+#: src/app/live-tv/_components/iptv-live-tv.tsx
+#~ msgid "The guide didn't load: {0}"
+#~ msgstr "The guide didn't load: {0}"
+
+#: src/app/live-tv/_components/iptv-live-tv.tsx
+msgid "The guide didn't load: {epgError}"
+msgstr "The guide didn't load: {epgError}"
 
 #: src/lib/party/party.ts
 msgid "The host removed you from the party."
@@ -5783,6 +5866,10 @@ msgstr "This device can't play YouTube links."
 msgid "This device couldn't read what the party is playing."
 msgstr "This device couldn't read what the party is playing."
 
+#: src/features/sports/game-detail.tsx
+msgid "This game isn't on your channels' guides."
+msgstr "This game isn't on your channels' guides."
+
 #: src/lib/playback/shaders.ts
 msgid "This is a GLSL shader. Convert it to a .wgsl pass file first."
 msgstr "This is a GLSL shader. Convert it to a .wgsl pass file first."
@@ -5810,6 +5897,10 @@ msgstr "This item was not found"
 #: src/app/link/page.tsx
 msgid "This link didn't start: {error}"
 msgstr "This link didn't start: {error}"
+
+#: src/app/live-tv/_components/iptv-live-tv.tsx
+msgid "This playlist names no guide. Add its XMLTV address in IPTV playlists."
+msgstr "This playlist names no guide. Add its XMLTV address in IPTV playlists."
 
 #: src/app/sign-in/page.tsx
 msgid "This profile has a PIN."
@@ -5922,10 +6013,12 @@ msgstr "Titles, synopses and version names stay in the language the server sends
 
 #: src/app/calendar/page.tsx
 #: src/app/live-tv/_components/day-picker.tsx
+#: src/app/sports/page.tsx
 msgid "Today"
 msgstr "Today"
 
 #: src/app/live-tv/_components/day-picker.tsx
+#: src/app/sports/page.tsx
 msgid "Tomorrow"
 msgstr "Tomorrow"
 
@@ -6110,6 +6203,7 @@ msgid "Up to date."
 msgstr "Up to date."
 
 #: src/app/home/page.tsx
+#: src/app/sports/page.tsx
 msgid "Upcoming"
 msgstr "Upcoming"
 
@@ -6317,6 +6411,11 @@ msgstr "Volume up key"
 #: src/app/settings/streaming.tsx
 msgid "VPN"
 msgstr "VPN"
+
+#: src/features/sports/fixture-card.tsx
+#: src/features/sports/game-detail.tsx
+msgid "vs"
+msgstr "vs"
 
 #: src/app/settings/starting.tsx
 msgid "Wait for the one chosen"
@@ -6608,6 +6707,7 @@ msgid "Yellow"
 msgstr "Yellow"
 
 #: src/app/live-tv/_components/day-picker.tsx
+#: src/app/sports/page.tsx
 msgid "Yesterday"
 msgstr "Yesterday"
 

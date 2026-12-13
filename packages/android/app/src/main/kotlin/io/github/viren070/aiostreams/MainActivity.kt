@@ -751,7 +751,9 @@ class MainActivity : ComponentActivity() {
                         if (!ok) put("error", "HTTP $code")
                     })
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // A guide too large for memory reports so, rather than leaving the page waiting.
+                val message = if (e is OutOfMemoryError) "Too large to load on this device" else e.message
                 runOnUiThread {
                     bridge.send(buildJsonObject {
                         put("type", "onda-fetch-result")
@@ -759,7 +761,7 @@ class MainActivity : ComponentActivity() {
                         put("ok", false)
                         put("status", 0)
                         put("text", "")
-                        put("error", e.message ?: e.javaClass.simpleName)
+                        put("error", message ?: e.javaClass.simpleName)
                     })
                 }
             }

@@ -52,6 +52,8 @@ interface IptvState {
   busy: boolean;
   epgBusy: boolean;
   error: string | null;
+  /** Why the last guide fetch left some feed out; null when every feed loaded. */
+  epgError: string | null;
 }
 
 const PLAYLISTS_KEY = 'onda-iptv-playlists-v1';
@@ -102,6 +104,7 @@ const state = createLive<IptvState>({
   busy: false,
   epgBusy: false,
   error: null,
+  epgError: null,
 });
 
 const update = (patch: Partial<IptvState>) =>
@@ -408,15 +411,21 @@ export function refreshEpg(): Promise<void> {
       for (const ch of channels) epgKeys(ch).forEach((key) => wanted.add(key));
       const merged: Epg = {};
       let fetched = false;
+      let failed: string | null = null;
       for (const u of urls) {
         try {
           const xml = await fetchIptvText(u);
-          Object.assign(merged, parseXmltv(xml, wanted));
+          const parsed = parseXmltv(xml, wanted);
+          if (!Object.keys(parsed).length)
+            failed = 'The guide has no programmes for these channels.';
+          Object.assign(merged, parsed);
           fetched = true;
-        } catch {
+        } catch (e) {
           // The other feeds still load.
+          failed = e instanceof Error ? e.message : String(e);
         }
       }
+      update({ epgError: failed });
       if (fetched) {
         const at = Date.now();
         update({ epg: merged, epgFetchedAt: at });

@@ -5,11 +5,13 @@ import { useSession } from '@/lib/jellyfin/session';
 import { canPreview, playLinkDocked } from '@/lib/playback/session';
 import { navigate, to } from '@/lib/paths';
 import {
+  fixturesKey,
   matchFixtures,
   programmeKey,
   type FixtureMatches,
+  type MatchChannel,
 } from '@/features/sports/match-channels';
-import type { SportsFixture } from '@/features/sports/sports';
+import { displayOrder, type SportsFixture } from '@/features/sports/sports';
 import {
   logoSrc,
   programmesOf,
@@ -58,13 +60,15 @@ function programmeItems(
   epg: Epg,
   from: number,
   to: number,
-  matches: FixtureMatches
+  matches: FixtureMatches,
+  fixtureById: Map<string, SportsFixture>
 ): BaseItemDto[] {
   const out: BaseItemDto[] = [];
   for (const p of programmesOf(epg, ch)) {
     if (p.endMs <= from) continue;
     if (p.startMs >= to) break;
-    const match = matches.byProgramme.get(programmeKey(ch.id, p.startMs));
+    const matchId = matches.byProgramme.get(programmeKey(ch.id, p.startMs));
+    const match = matchId ? fixtureById.get(matchId) : undefined;
     out.push({
       Id: `${ch.id}|${p.startMs}`,
       Name: p.title,
@@ -122,20 +126,26 @@ export function useIptvLive(fixtures: SportsFixture[]) {
     [channels]
   );
 
-  // Matched again as scores come in, every minute or so.
+  // Matched again when the games or the guide change; scores are read by id.
+  const gamesKey = fixturesKey(fixtures);
+  const fixtureById = React.useMemo(
+    () => new Map(fixtures.map((f) => [f.id, f] as const)),
+    [fixtures]
+  );
   const matches = React.useMemo(
     () => matchFixtures(fixtures, channels, epg),
-    [fixtures, channels, epg]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `gamesKey` stands for the games matched
+    [gamesKey, channels, epg]
   );
 
   // Read each draw; kept as one array while it says the same.
   const recentKey = recentChannels(user.Id!).join(',');
   const recent = React.useMemo(() => (recentKey ? recentKey.split(',') : []), [recentKey]);
   const matchChannels = React.useMemo(() => {
-    const rank = (f: SportsFixture) => (f.state === 'live' ? 0 : f.state === 'scheduled' ? 1 : 2);
     const ids: string[] = [];
     [...fixtures]
-      .sort((a, b) => rank(a) - rank(b) || a.startMs - b.startMs)
+      .filter((f) => f.state === 'live' || f.state === 'scheduled')
+      .sort(displayOrder)
       .forEach((f) =>
         matches.byFixture.get(f.id)?.forEach((m) => {
           if (!ids.includes(m.channelId)) ids.push(m.channelId);
@@ -182,9 +192,9 @@ export function useIptvLive(fixtures: SportsFixture[]) {
     (from: number, to: number): Map<string, BaseItemDto[]> =>
       new Schedules((id) => {
         const ch = byId.get(id);
-        return ch ? programmeItems(ch, epg, from, to, matches) : undefined;
+        return ch ? programmeItems(ch, epg, from, to, matches, fixtureById) : undefined;
       }),
-    [byId, epg, matches]
+    [byId, epg, matches, fixtureById]
   );
 
   /** The guide's first and last programme, for the days it offers. */
@@ -209,8 +219,19 @@ export function useIptvLive(fixtures: SportsFixture[]) {
     [matches, items]
   );
 
+  /** The channels carrying a fixture, best first, with why each was offered. */
+  const channelsFor = React.useCallback(
+    (fixture: SportsFixture): Array<MatchChannel & { channel: BaseItemDto }> =>
+      (matches.byFixture.get(fixture.id) ?? []).flatMap((m) => {
+        const channel = items.get(m.channelId);
+        return channel ? [{ ...m, channel }] : [];
+      }),
+    [matches, items]
+  );
+
   return {
     store,
+    channelsFor,
     groups,
     channelsOf,
     schedulesFor,

@@ -7,12 +7,20 @@ import type { FixtureTeam, SportsFixture } from './sports';
 const short = (team?: FixtureTeam) =>
   team?.abbreviation || team?.shortName || team?.name || '';
 
-/** Where the game is: its clock while live, "FT" once over, else its kickoff. */
-function status(fixture: SportsFixture): string {
-  if (fixture.state === 'live') return fixture.statusText || 'LIVE';
+/**
+ * Where the game is: ESPN's line while live ("2nd Half - 67'", "Q3 4:12"),
+ * "FT" or its qualifier once over, "PP" when called off, else its kickoff.
+ */
+export function fixtureStatus(fixture: SportsFixture): string {
+  if (fixture.state === 'live') return fixture.statusText || fixture.clock || 'LIVE';
   if (fixture.state === 'final') return fixture.statusText || 'FT';
+  if (fixture.state === 'postponed') return 'PP';
   return clockTime(fixture.startMs);
 }
+
+/** Whether the score is worth showing: the game is under way or over. */
+export const hasScore = (fixture: SportsFixture) =>
+  fixture.state === 'live' || fixture.state === 'final';
 
 /**
  * A fixture in a guide cell or channel row: "LIVE ARS 2–1 CHE", or the
@@ -31,7 +39,7 @@ export function MatchBadge({
   className?: string;
 }) {
   const live = fixture.state === 'live';
-  const scored = !hideScores && fixture.state !== 'scheduled';
+  const scored = !hideScores && hasScore(fixture);
   return (
     <span
       data-ui="match-badge"
@@ -55,7 +63,7 @@ export function MatchBadge({
       </span>
       {!live && (
         <span className={cn(inverted ? 'text-black/60' : 'text-[--muted]')}>
-          {status(fixture)}
+          {fixtureStatus(fixture)}
         </span>
       )}
     </span>
@@ -93,7 +101,7 @@ export function MatchBoard({
   hideScores?: boolean;
   alsoOn?: React.ReactNode;
 }) {
-  const scored = !hideScores && fixture.state !== 'scheduled';
+  const scored = !hideScores && hasScore(fixture);
   return (
     <div
       data-ui="match-board"
@@ -113,7 +121,7 @@ export function MatchBoard({
               fixture.state === 'live' ? 'text-red-400' : 'text-[--muted]'
             )}
           >
-            {status(fixture)}
+            {fixtureStatus(fixture)}
           </span>
         </span>
         <Team team={fixture.away} align="end" />

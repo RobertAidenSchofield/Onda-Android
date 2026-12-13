@@ -1,79 +1,64 @@
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
-import { BiCog, BiRefresh } from 'react-icons/bi';
+import { BiCog, BiGridAlt, BiListUl, BiRefresh, BiServer } from 'react-icons/bi';
 import { toast } from 'sonner';
 import { Button } from '@aiostreams/ui/button';
-import { Combobox } from '@aiostreams/ui/combobox';
+import { cn } from '@aiostreams/ui/core/styling';
 import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
 import { useSession } from '@/lib/jellyfin/session';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { airTime } from '@/lib/format';
-import {
-  expandPlayback,
-  usePlayback,
-} from '@/lib/playback/session';
-import {
-  focusOn,
-  isTextField,
-  pickOnFocus,
-  useAction,
-} from '@/lib/input';
-import { PageHeader } from '@/components/shell/page';
-import { fitsAsPills, PillTabs } from '@/components/pill-tabs';
+import { storage } from '@/lib/storage';
+import { expandPlayback, usePlayback } from '@/lib/playback/session';
+import { focusOn, isTextField, useAction } from '@/lib/input';
 import {
   ALL,
-  FAVOURITES,
-  RECENT,
   airingAt,
   endOf,
   lastChannelId,
   lastGroup,
-  lastView,
   matchOf,
   noteChannelPlayed,
   rememberChannel,
   rememberGroup,
-  rememberView,
   startOf,
   useNow,
   useReminders,
-  type LiveView,
 } from '@/features/live-tv/live-tv';
 import { ChannelList } from '@/features/live-tv/channel-list';
 import { NumberEntry, useNumberEntry } from '@/features/live-tv/channel-number';
-import {
-  MATCHES,
-  extrasOf,
-  playIptv,
-  useIptvLive,
-} from '@/features/live-tv/iptv-live';
-import {
-  refreshIptvIfStale,
-  refreshPlaylists,
-} from '@/features/live-tv/iptv-store';
-import {
-  useScoreboards,
-  useSportsPreferences,
-  type SportsFixture,
-} from '@/features/sports/sports';
+import { MATCHES, extrasOf, playIptv, useIptvLive } from '@/features/live-tv/iptv-live';
+import { refreshIptvIfStale, refreshPlaylists } from '@/features/live-tv/iptv-store';
+import { useScoreboards, useSportsPreferences } from '@/features/sports/sports';
 import { MatchBoard } from '@/features/sports/match-badge';
-import { ChannelDetails, Preview, ProgrammeDetails } from './channel-details';
+import { ChannelDetails, Preview } from './channel-details';
 import { Guide, programmeAt } from './guide';
 import { DayPicker, dayName, dayOffsets, midnight } from './day-picker';
-import { PAGE, WIDE } from './page-frame';
+import { GroupButton, GroupDrawer, NowPanel } from './iptv-guide-parts';
+import { PAGE } from './page-frame';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
-const OWN_GROUPS = new Set([MATCHES, FAVOURITES, RECENT, ALL]);
-/** Moving through the list waits this long before the details follow. */
+/** Moving through the guide waits this long before the details follow. */
 const DETAILS_DELAY_MS = 150;
+/** Side by side above the guide from this width; a phone stacks them. */
+const SIDE_BY_SIDE = '(min-width: 768px)';
+const VIEW_KEY = 'onda-iptv-view';
 const noRange = () => {};
 
+type View = 'guide' | 'list';
+
 /**
- * Live TV from the app's own IPTV playlists, drawn as a server's: the guide,
- * groups and preview, with the fixtures followed in Sports marked on the
- * programmes that show them and the other channels showing each.
+ * Live TV from the IPTV playlists, laid out as a dedicated IPTV player and the
+ * Apple TV app lay it out: the channel playing in a preview at the top left,
+ * what the keys are on in full beside it, and the guide filling the rest. The
+ * groups open as a drawer from the left (Left at the guide's start, or OK on
+ * the group above the channels), so the guide keeps the whole width.
+ *
+ * OK on a channel plays it in the preview; OK again opens it full screen.
+ * Programmes showing a game followed in Match Scores carry its score, and the
+ * panel lists the other channels showing it.
  */
 export function IptvLiveTv({
   onManage,
@@ -90,28 +75,41 @@ export function IptvLiveTv({
   const live = useIptvLive(fixtures);
   const { store, groups } = live;
   const now = useNow();
-  const wide = useMediaQuery(WIDE);
+  const sideBySide = useMediaQuery(SIDE_BY_SIDE);
   React.useEffect(() => void refreshIptvIfStale(), []);
 
   const [requested, setRequested] = React.useState(lastGroup);
   const group = groups.some((g) => g.id === requested)
     ? requested
-    : (groups.find((g) => g.id === MATCHES) ?? groups.find((g) => g.id === ALL))!
-        .id;
+    : (groups.find((g) => g.id === MATCHES) ?? groups.find((g) => g.id === ALL))!.id;
+  const [drawer, setDrawer] = React.useState(false);
   const chooseGroup = (next: string) => {
     rememberGroup(next);
     setRequested(next);
     setPlacedFor(null);
+    setDrawer(false);
   };
   const channels = React.useMemo(() => live.channelsOf(group), [live, group]);
+  const groupSizes = React.useMemo(
+    () => groups.map((g) => ({ ...g, count: live.channelsOf(g.id).length })),
+    [groups, live]
+  );
+  const groupName = groups.find((g) => g.id === group)?.name ?? '';
 
-  const [view, setView] = React.useState<LiveView>(() => lastView() ?? 'guide');
-  const guide = wide && view === 'guide' && live.hasGuide;
+  // The guide is what opens, as on an IPTV player; the list only when chosen.
+  const [view, setView] = React.useState<View>(
+    () => (storage.get<View>(VIEW_KEY) === 'list' ? 'list' : 'guide')
+  );
+  const chooseView = (next: View) => {
+    storage.set(VIEW_KEY, next);
+    setView(next);
+    setDrawer(false);
+  };
+  const guide = view === 'guide';
 
   // What plays in the preview, which a channel row marks.
   const playing = usePlayback();
-  const dockedLink =
-    playing?.mini && 'link' in playing ? playing.link : undefined;
+  const dockedLink = playing?.mini && 'link' in playing ? playing.link : undefined;
   const playingId = dockedLink
     ? channels.find((c) => extrasOf(c)?.url === dockedLink)?.Id
     : undefined;
@@ -125,9 +123,7 @@ export function IptvLiveTv({
 
   const [dayOffset, setDayOffset] = React.useState(0);
   const today = midnight(now);
-  const dayStart = new Date(today).setDate(
-    new Date(today).getDate() + dayOffset
-  );
+  const dayStart = new Date(today).setDate(new Date(today).getDate() + dayOffset);
   // The list wants what is on and what follows; the hour keeps it in step.
   const hour = Math.floor(now / HOUR_MS) * HOUR_MS;
   const { schedulesFor } = live;
@@ -168,6 +164,11 @@ export function IptvLiveTv({
     const box = find('[data-ui=guide], [data-ui=channel-list]');
     if (box) focusOn(box);
   };
+  // Closing the drawer puts the keys back in the guide.
+  const closeDrawer = () => {
+    setDrawer(false);
+    setTimeout(focusChannels);
+  };
 
   // Each group opens on the channel last moved to, where it holds it.
   const [placedFor, setPlacedFor] = React.useState<string | null>(null);
@@ -176,6 +177,10 @@ export function IptvLiveTv({
     const index = channels.findIndex((c) => c.Id === lastChannelId());
     place(Math.max(0, index), now);
   }
+  React.useEffect(() => {
+    if (placedFor) setTimeout(focusChannels);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per group placed
+  }, [placedFor]);
 
   const shown = channels[active] as BaseItemDto | undefined;
   const shownProgrammes = shown ? schedules.get(shown.Id!) : undefined;
@@ -189,14 +194,12 @@ export function IptvLiveTv({
   };
   const remind = (programme: BaseItemDto) => {
     const time = (programme.StartDate && airTime(programme.StartDate)) ?? '';
-    if (reminders.toggle(programme))
-      toast.success(t`You'll be reminded at ${time}`);
+    if (reminders.toggle(programme)) toast.success(t`You'll be reminded at ${time}`);
     else toast(t`Reminder removed`);
   };
   // One on now plays its channel, and a later one sets a reminder.
   const playFromGuide = (channel: BaseItemDto, programme?: BaseItemDto) => {
-    if (!programme || (startOf(programme) <= now && now < endOf(programme)))
-      watch(channel);
+    if (!programme || (startOf(programme) <= now && now < endOf(programme))) watch(channel);
     else if (startOf(programme) > now) remind(programme);
   };
 
@@ -210,9 +213,7 @@ export function IptvLiveTv({
       focusChannels();
       return true;
     }
-    const channel = live
-      .channelsOf(ALL)
-      .find((c) => c.ChannelNumber === number);
+    const channel = live.channelsOf(ALL).find((c) => c.ChannelNumber === number);
     if (!channel) return false;
     rememberChannel(channel.Id);
     chooseGroup(ALL);
@@ -220,7 +221,7 @@ export function IptvLiveTv({
   };
   const numbers = useNumberEntry(goToNumber, (text) => toast(text));
   useAction('player.jump', (digit) => {
-    if (isTextField(document.activeElement)) return false;
+    if (isTextField(document.activeElement) || drawer) return false;
     numbers.type(digit);
   });
   const onDigit = (e: React.KeyboardEvent) => {
@@ -229,22 +230,16 @@ export function IptvLiveTv({
     e.preventDefault();
     numbers.type(e.key);
   };
+  // Up from the first channel: the group above them.
   const leaveUp = () => {
-    const target =
-      find('[data-name=live-group] [aria-selected=true]') ??
-      find('[data-ui=live-group-picker]');
+    const target = find('[data-ui=live-group-button]');
     if (target) focusOn(target);
-  };
-  const leaveGuideUp = () => {
-    const target = find('[data-ui=live-top] button');
-    if (target) focusOn(target);
-    else leaveUp();
   };
 
-  /** The fixture, and buttons for the other channels that show it. */
+  /** The game a programme shows, and the other channels showing it. */
   const matchBoard = (programme: BaseItemDto | undefined, channel: BaseItemDto) => {
-    const fixture: SportsFixture | undefined = matchOf(programme);
-    if (!fixture) return null;
+    const fixture = matchOf(programme);
+    if (!fixture) return undefined;
     const others = live.alsoOn(fixture, channel.Id);
     return (
       <MatchBoard
@@ -252,14 +247,11 @@ export function IptvLiveTv({
         hideScores={sports.hideScores}
         alsoOn={
           others.length > 0 && (
-            <div
-              data-ui="match-also-on"
-              className="flex min-w-0 flex-wrap items-center gap-2"
-            >
+            <div data-ui="match-also-on" className="flex min-w-0 flex-wrap items-center gap-2">
               <span className="text-xs font-semibold uppercase tracking-wide text-[--muted]">
                 <Trans>Also on</Trans>
               </span>
-              {others.slice(0, 6).map((other) => (
+              {others.slice(0, 4).map((other) => (
                 <Button
                   key={other.Id}
                   size="sm"
@@ -283,172 +275,159 @@ export function IptvLiveTv({
 
   const days = dayOffsets(today, live.range).map((offset) => ({
     value: offset,
-    label: dayName(
-      offset,
-      new Date(today).setDate(new Date(today).getDate() + offset)
-    ),
+    label: dayName(offset, new Date(today).setDate(new Date(today).getDate() + offset)),
   }));
-  const ownGroups = groups.filter((g) => OWN_GROUPS.has(g.id));
-  const playlistGroups = groups.filter((g) => !OWN_GROUPS.has(g.id));
-  const picked = !fitsAsPills(playlistGroups.map((g) => g.name));
-  const pickerGroup = playlistGroups.some((g) => g.id === group)
-    ? group
-    : undefined;
-
-  const header = (
-    <header className="flex flex-none flex-col gap-6">
-      <PageHeader
-        title={<Trans>Live TV</Trans>}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {onServer && (
-              <Button size="sm" intent="gray-subtle" rounded onClick={onServer}>
-                <Trans>Server TV</Trans>
-              </Button>
-            )}
-            <Button
-              data-ui="iptv-manage"
-              size="sm"
-              intent="gray-subtle"
-              rounded
-              leftIcon={<BiCog className="text-lg" />}
-              onClick={onManage}
-            >
-              <Trans>IPTV playlists</Trans>
-            </Button>
-            <Button
-              data-ui="iptv-refresh"
-              size="sm"
-              intent="gray-subtle"
-              rounded
-              loading={store.busy || store.epgBusy}
-              leftIcon={<BiRefresh className="text-lg" />}
-              onClick={() =>
-                void refreshPlaylists().then(() => store.refreshEpg())
-              }
-            >
-              <Trans>Refresh</Trans>
-            </Button>
-            {picked && (
-              <Combobox
-                data-ui="live-group-picker"
-                aria-label={t`Group`}
-                placeholder={t`Groups`}
-                emptyMessage={t`Nothing matches.`}
-                keepOpenOnSelect={false}
-                className="rounded-full"
-                fieldClass="sm:w-64"
-                options={playlistGroups.map((g) => ({
-                  value: g.id,
-                  label: g.name,
-                  textValue: g.name,
-                }))}
-                value={pickerGroup ? [pickerGroup] : []}
-                onValueChange={(next) => next[0] && chooseGroup(next[0])}
-                {...pickOnFocus(undefined)}
-              />
-            )}
-            {guide && (
-              <DayPicker
-                days={days}
-                value={dayOffset}
-                onChange={(offset) => {
-                  setDayOffset(offset);
-                  place(
-                    active,
-                    new Date(now).setDate(new Date(now).getDate() + offset)
-                  );
-                }}
-              />
-            )}
-          </div>
-        }
-      />
-      <div data-ui="live-controls" className="flex flex-col gap-3">
-        <PillTabs
-          name="live-group"
-          options={(picked ? ownGroups : groups).map((g) => ({
-            value: g.id,
-            label: g.name,
-          }))}
-          value={group}
-          onChange={chooseGroup}
+  const drawerActions = (
+    <>
+      <Button
+        size="sm"
+        intent="gray-subtle"
+        rounded
+        leftIcon={guide ? <BiListUl className="text-lg" /> : <BiGridAlt className="text-lg" />}
+        onClick={() => chooseView(guide ? 'list' : 'guide')}
+      >
+        {guide ? <Trans>List</Trans> : <Trans>Guide</Trans>}
+      </Button>
+      <Button
+        data-ui="iptv-manage"
+        size="sm"
+        intent="gray-subtle"
+        rounded
+        leftIcon={<BiCog className="text-lg" />}
+        onClick={() => {
+          setDrawer(false);
+          onManage();
+        }}
+      >
+        <Trans>IPTV playlists</Trans>
+      </Button>
+      <Button
+        data-ui="iptv-refresh"
+        size="sm"
+        intent="gray-subtle"
+        rounded
+        loading={store.busy || store.epgBusy}
+        leftIcon={<BiRefresh className="text-lg" />}
+        onClick={() => void refreshPlaylists().then(() => store.refreshEpg())}
+      >
+        <Trans>Refresh</Trans>
+      </Button>
+      {onServer && (
+        <Button
+          size="sm"
+          intent="gray-subtle"
+          rounded
+          leftIcon={<BiServer className="text-lg" />}
+          onClick={onServer}
+        >
+          <Trans>Server TV</Trans>
+        </Button>
+      )}
+      {guide && days.length > 1 && (
+        <DayPicker
+          days={days}
+          value={dayOffset}
+          onChange={(offset) => {
+            setDayOffset(offset);
+            place(active, new Date(now).setDate(new Date(now).getDate() + offset));
+          }}
         />
-        {wide && live.hasGuide && (
-          <PillTabs
-            name="live-view"
-            options={[
-              { value: 'guide' as const, label: t`Guide` },
-              { value: 'list' as const, label: t`Channels` },
-            ]}
-            value={view}
-            onChange={(next) => {
-              rememberView(next);
-              setView(next);
-            }}
-          />
-        )}
-      </div>
-    </header>
+      )}
+    </>
   );
 
   const numberShown = numbers.typed && (
     <NumberEntry typed={numbers.typed} className="fixed z-50" />
   );
-  const empty = !channels.length && (
-    <p className="p-4 text-[--muted]">
-      {store.loaded && !store.channels.length ? (
-        <Trans>Add a playlist to watch its channels.</Trans>
-      ) : (
-        <Trans>No channels in this group.</Trans>
-      )}
-    </p>
+  const drawerShown = (
+    <GroupDrawer
+      open={drawer}
+      groups={groupSizes}
+      selected={group}
+      actions={drawerActions}
+      onSelect={chooseGroup}
+      onClose={closeDrawer}
+    />
   );
+  const empty = !channels.length && (
+    <div className="flex flex-col items-start gap-3 p-4 text-[--muted]">
+      {store.loaded && !store.channels.length ? (
+        <>
+          <p>
+            <Trans>Add a playlist to watch its channels.</Trans>
+          </p>
+          <Button intent="white" rounded onClick={onManage}>
+            <Trans>IPTV playlists</Trans>
+          </Button>
+        </>
+      ) : (
+        <Button intent="gray-subtle" rounded onClick={() => setDrawer(true)}>
+          {groupName}
+        </Button>
+      )}
+    </div>
+  );
+  const groupButton = (
+    <GroupButton name={groupName} onOpen={() => setDrawer(true)} onDown={focusChannels} />
+  );
+
+  // Why a channel shows no programmes: no guide address, or the guide failed.
+  const epgError = store.epgError;
+  const noGuide = !store.playlists.some((p) => p.epgUrl)
+    ? t`This playlist names no guide. Add its XMLTV address in IPTV playlists.`
+    : store.epgBusy
+      ? t`Loading the guide…`
+      : epgError
+        ? t`The guide didn't load: ${epgError}`
+        : undefined;
 
   if (guide) {
     const programme = programmeAt(shownProgrammes, at);
+    const next =
+      shownProgrammes && programme
+        ? shownProgrammes.find((p) => startOf(p) >= endOf(programme))
+        : undefined;
+    const isPlaying = docked && !!shown && playingId === shown.Id;
+    const preview = (
+      <Preview
+        channel={shown}
+        programme={programme}
+        playing={docked}
+        onPress={() => (docked ? expandPlayback() : shown && watch(shown))}
+        className={sideBySide ? 'h-full w-auto flex-none' : 'w-full flex-none'}
+      />
+    );
     return (
       <div
         ref={root}
         data-ui="live-tv"
         data-source="iptv"
         data-view="guide"
-        className={PAGE}
+        className={cn(PAGE, 'gap-3')}
         onKeyDown={onDigit}
       >
         {numberShown}
-        {header}
+        {!sideBySide && preview}
         <div
           data-ui="live-top"
-          className="flex h-[min(34%,20rem)] flex-none gap-6"
+          className={cn('flex flex-none gap-4', sideBySide && 'h-[31%] min-h-36')}
         >
-          {shown ? (
-            <ProgrammeDetails
-              className="flex-1 overflow-hidden"
-              channel={shown}
-              programme={programme}
-              now={now}
-              playing={docked && playingId === shown.Id}
-              onWatch={() => watch(shown)}
-              onFromStart={noRange}
-              reminded={reminders.has(programme?.Id)}
-              onRemind={() => programme && remind(programme)}
-            >
-              {matchBoard(programme, shown)}
-            </ProgrammeDetails>
-          ) : (
-            <div className="flex-1" />
-          )}
-          <Preview
+          {sideBySide && preview}
+          <NowPanel
+            className="flex-1"
             channel={shown}
             programme={programme}
-            playing={docked}
-            onPress={() => (docked ? expandPlayback() : shown && watch(shown))}
-            className="h-full w-auto flex-none"
-          />
+            next={next}
+            now={now}
+            playing={isPlaying}
+            reminded={reminders.has(programme?.Id)}
+            noGuide={noGuide}
+          >
+            {shown && matchBoard(programme, shown)}
+          </NowPanel>
         </div>
         {empty || (
-          <div data-nav-start className="flex min-h-0 flex-1 flex-col pb-4">
+          <div data-nav-start className="flex min-h-0 flex-1 flex-col pb-3">
             <Guide
               className="min-h-0 flex-1"
               channels={channels}
@@ -461,13 +440,17 @@ export function IptvLiveTv({
               onFocus={(next) => follow(next.row, next.at)}
               onPlay={playFromGuide}
               onRange={noRange}
-              onLeaveUp={leaveGuideUp}
+              onLeaveUp={leaveUp}
               reminded={reminded}
               menu={false}
               hideScores={sports.hideScores}
+              corner={groupButton}
+              earliest={Math.max(now, dayStart)}
+              onLeaveStart={() => setDrawer(true)}
             />
           </div>
         )}
+        {drawerShown}
       </div>
     );
   }
@@ -483,8 +466,8 @@ export function IptvLiveTv({
       onKeyDown={onDigit}
     >
       {numberShown}
-      {header}
-      {!wide && docked && (
+      <div className="flex flex-none items-center">{groupButton}</div>
+      {!sideBySide && docked && (
         <Preview playing onPress={expandPlayback} className="flex-none" />
       )}
       <div className="flex min-h-0 flex-1 gap-8">
@@ -510,7 +493,7 @@ export function IptvLiveTv({
             />
           )}
         </div>
-        {wide && (
+        {sideBySide && (
           <aside
             data-ui="live-side"
             className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-y-auto pb-6"
@@ -519,9 +502,7 @@ export function IptvLiveTv({
               channel={shown}
               programme={current}
               playing={docked}
-              onPress={() =>
-                docked ? expandPlayback() : shown && watch(shown)
-              }
+              onPress={() => (docked ? expandPlayback() : shown && watch(shown))}
               className="w-[min(100%,64dvh)] flex-none"
             />
             {shown && (
@@ -540,6 +521,7 @@ export function IptvLiveTv({
           </aside>
         )}
       </div>
+      {drawerShown}
     </div>
   );
 }
