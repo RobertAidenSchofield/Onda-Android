@@ -31,7 +31,8 @@ class WebApp(private val devUrl: String?) {
      * an `intent:` link, which a WebView can't do on its own. `rendererGone` hears
      * that the page's renderer crashed or was ended, after which `webView` can't
      * be used. `thumbnail` is the JPEG the app serves at a path, called off the
-     * main thread.
+     * main thread. `guide` is a guide the app has read, at `/__epg/<id>`, deleted
+     * once served.
      */
     @SuppressLint("SetJavaScriptEnabled")
     fun configure(
@@ -40,6 +41,7 @@ class WebApp(private val devUrl: String?) {
         openIntent: (link: String) -> Unit,
         rendererGone: (crashed: Boolean) -> Unit,
         thumbnail: (path: String) -> ByteArray?,
+        guide: (id: String) -> java.io.File? = { null },
     ) {
         val assets = WebViewAssetLoader.AssetsPathHandler(webView.context)
         val loader = WebViewAssetLoader.Builder()
@@ -81,6 +83,7 @@ class WebApp(private val devUrl: String?) {
                 request: WebResourceRequest,
             ): WebResourceResponse? =
                 proxiedImage(request.url)
+                    ?: servedGuide(request.url, guide)
                     ?: request.url.path?.let(thumbnail)?.let { WebResourceResponse("image/jpeg", null, ByteArrayInputStream(it)) }
                     ?: loader.shouldInterceptRequest(request.url)
 
@@ -147,6 +150,22 @@ class WebApp(private val devUrl: String?) {
             }
         }
         const val ORIGIN = "https://$HOST"
+        const val GUIDE_PATH = "/__epg/"
+
+        fun servedGuide(url: Uri, guide: (id: String) -> java.io.File?): WebResourceResponse? {
+            val path = url.path ?: return null
+            if (url.host != HOST || !path.startsWith(GUIDE_PATH)) return null
+            val file = guide(path.removePrefix(GUIDE_PATH))?.takeIf { it.isFile }
+                ?: return WebResourceResponse("text/plain", null, 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            // Read once: the page asks for it the moment it is ready.
+            val stream = object : java.io.FileInputStream(file) {
+                override fun close() {
+                    super.close()
+                    file.delete()
+                }
+            }
+            return WebResourceResponse("application/json", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), stream)
+        }
 
         fun originOf(url: String): String? {
             val uri = Uri.parse(url)

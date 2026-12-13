@@ -65,7 +65,7 @@ import {
   Preview,
   ProgrammeDetails,
 } from './_components/channel-details';
-import { Guide, GuidePlaceholder, programmeAt } from './_components/guide';
+import { GUIDE_SPAN, Guide, GuidePlaceholder, programmeAt } from './_components/guide';
 import { IptvPanel } from './_components/iptv-panel';
 import { IptvLiveTv } from './_components/iptv-live-tv';
 import { useIptvStore } from '@/features/live-tv/iptv-store';
@@ -75,7 +75,6 @@ import { DayPicker, dayName, dayOffsets, midnight } from './_components/day-pick
 const OWN_GROUPS = new Set([FAVOURITES, RECENT, ALL]);
 /** How many more pages a typed number, or a return, loads to find its channel. */
 const NUMBER_PAGES = 20;
-const DAY_MS = 86_400_000;
 /** Moving through the list waits this long before the details follow. */
 const DETAILS_DELAY_MS = 150;
 
@@ -144,6 +143,8 @@ export function LiveTvPage({
   );
   const iptv = useIptvStore();
   const hasIptv = iptv.channels.length > 0;
+  // Playlists whose channels are still loading count, so the guide waits for them.
+  const keepsIptv = hasIptv || iptv.playlists.length > 0;
   const today = midnight(now);
   const dayStart = new Date(today).setDate(
     new Date(today).getDate() + dayOffset
@@ -218,7 +219,7 @@ export function LiveTvPage({
   }, [pages.data, group]);
 
   const { schedules, onRange, range } = useRowSchedules(channels, {
-    ...(guide && { from: dayStart, to: dayStart + DAY_MS }),
+    ...(guide && { from: dayStart, to: dayStart + GUIDE_SPAN }),
     pinned: active,
   });
   React.useEffect(() => {
@@ -352,16 +353,17 @@ export function LiveTvPage({
     else if (caughtUp(programme)) fromStart(programme);
   };
 
-  if (view.isError)
+  // A server out of reach leaves the app's own playlists, which don't need it.
+  if (view.isError && !keepsIptv)
     return (
       <PageMessage>
         <LuffyError title={t`Could not load Live TV`} />
       </PageMessage>
     );
-  const noServer = !view.isLoading && !view.data;
+  const noServer = view.isError || (!view.isLoading && !view.data);
   const toServer = noServer ? undefined : () => setShowIptv(false);
   if (noServer || showIptv) {
-    if (hasIptv && showIptv !== 'manage')
+    if (keepsIptv && showIptv !== 'manage')
       return (
         <IptvLiveTv
           onManage={() => setShowIptv('manage')}

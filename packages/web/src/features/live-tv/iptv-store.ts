@@ -121,8 +121,8 @@ export function loadIptv(): Promise<void> {
     try {
       for (const record of await kept.all()) {
         if (record.name === 'channels') channels = record.value as IptvChannel[];
-        if (record.name === 'epg') {
-          epg = record.value as Epg;
+        if (record.name === 'epg' || record.name.startsWith(EPG_PART)) {
+          Object.assign(epg, record.value as Epg);
           epgFetchedAt = record.at ?? 0;
         }
       }
@@ -152,9 +152,22 @@ async function saveChannels(channels: IptvChannel[]) {
   }
 }
 
+/** The guide is kept in parts: a provider's is too big to store, or read back, as one value. */
+const EPG_PART = 'epg:';
+const EPG_PART_CHANNELS = 300;
+
 async function saveEpg(epg: Epg, at: number) {
+  const keys = Object.keys(epg);
   try {
-    await kept.change((store) => store.put({ name: 'epg', value: epg, at }));
+    await kept.change((store) => {
+      // The last guide's parts, and the single record kept before parts.
+      store.delete(IDBKeyRange.bound('epg', 'epg\uffff'));
+      for (let i = 0; i < keys.length; i += EPG_PART_CHANNELS) {
+        const value: Epg = {};
+        for (const key of keys.slice(i, i + EPG_PART_CHANNELS)) value[key] = epg[key];
+        store.put({ name: `${EPG_PART}${i / EPG_PART_CHANNELS}`, value, at });
+      }
+    });
   } catch {
     // Kept in memory for this session.
   }
@@ -397,6 +410,63 @@ export function programmesOf(epg: Epg, ch: IptvChannel): EpgProgramme[] {
 
 let epgRun: Promise<void> | null = null;
 
+/** A big guide can take minutes to download and read on a TV box. */
+const GUIDE_TIMEOUT_MS = 10 * 60_000;
+
+type GuideRow = [string, number, number, string, string | null, string | null];
+
+/**
+ * A guide's programmes for `wanted`'s channels. The Android app reads it as it
+ * downloads, which a provider's guide of hundreds of megabytes needs, and
+ * hands over the rows as a file; elsewhere the page reads it itself.
+ */
+async function readGuide(url: string, wanted: ReadonlySet<string>): Promise<Epg> {
+  const bridge = appBridge();
+  if (!bridge || bridge.platform !== 'android') {
+    return parseXmltv(await fetchIptvText(url), wanted);
+  }
+  const id = `epg-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const { from, to } = epgWindow();
+  await new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      unsub();
+      reject(new Error('The guide took too long to load'));
+    }, GUIDE_TIMEOUT_MS);
+    const unsub = bridge.subscribe((raw) => {
+      const msg = raw as unknown as { type?: string; id?: string; ok?: boolean; error?: string };
+      if (msg.type !== 'onda-epg-result' || msg.id !== id) return;
+      window.clearTimeout(timer);
+      unsub();
+      if (msg.ok) resolve();
+      else reject(new Error(msg.error || 'The guide did not load'));
+    });
+    bridge.send({
+      type: 'onda-epg',
+      id,
+      url,
+      keys: [...wanted],
+      from,
+      to,
+      descMax: DESCRIPTION_MAX,
+    } as never);
+  });
+  const res = await fetch(`/__epg/${id}`);
+  if (!res.ok) throw new Error(`The guide did not load (${res.status})`);
+  const rows = (await res.json()) as GuideRow[];
+  const out: Epg = {};
+  for (const [key, startMs, endMs, title, sub, desc] of rows) {
+    (out[key] ??= []).push({
+      title,
+      startMs,
+      endMs,
+      ...(sub && { sub }),
+      ...(desc && { desc }),
+    });
+  }
+  for (const list of Object.values(out)) list.sort((a, b) => a.startMs - b.startMs);
+  return out;
+}
+
 /** Fetches every playlist's guide again, merging them; the later playlist wins a channel. */
 export function refreshEpg(): Promise<void> {
   return (epgRun ??= (async () => {
@@ -414,8 +484,7 @@ export function refreshEpg(): Promise<void> {
       let failed: string | null = null;
       for (const u of urls) {
         try {
-          const xml = await fetchIptvText(u);
-          const parsed = parseXmltv(xml, wanted);
+          const parsed = await readGuide(u, wanted);
           if (!Object.keys(parsed).length)
             failed = 'The guide has no programmes for these channels.';
           Object.assign(merged, parsed);
@@ -426,6 +495,7 @@ export function refreshEpg(): Promise<void> {
         }
       }
       update({ epgError: failed });
+      shortTried.clear();
       if (fetched) {
         const at = Date.now();
         update({ epg: merged, epgFetchedAt: at });
@@ -436,6 +506,65 @@ export function refreshEpg(): Promise<void> {
       epgRun = null;
     }
   })());
+}
+
+const shortTried = new Set<string>();
+
+const fromBase64 = (value: string | undefined): string => {
+  if (!value) return '';
+  try {
+    return new TextDecoder().decode(Uint8Array.from(atob(value), (c) => c.charCodeAt(0)));
+  } catch {
+    return value;
+  }
+};
+
+/**
+ * An Xtream provider's own few programmes for channels its guide leaves out,
+ * as an IPTV player asks for the channel on show: once each, kept until the
+ * guide is read again.
+ */
+export async function fillShortEpg(channelIds: readonly string[]): Promise<void> {
+  const { channels, playlists } = state.get();
+  const added: Epg = {};
+  for (const id of channelIds) {
+    if (shortTried.has(id)) continue;
+    const ch = channels.find((c) => c.id === id);
+    const playlist = ch && playlists.find((p) => p.id === ch.playlistId);
+    if (!ch || playlist?.kind !== 'xtream' || !playlist.username || !playlist.password) continue;
+    if (programmesOf(state.get().epg, ch).length) continue;
+    shortTried.add(id);
+    const streamId = ch.id.slice(ch.playlistId.length + 1);
+    const base = playlist.url.replace(/\/+$/, '');
+    const auth = `username=${encodeURIComponent(playlist.username)}&password=${encodeURIComponent(playlist.password)}`;
+    try {
+      const text = await fetchIptvText(
+        `${base}/player_api.php?${auth}&action=get_short_epg&stream_id=${encodeURIComponent(streamId)}&limit=12`
+      );
+      const listings =
+        (JSON.parse(text) as {
+          epg_listings?: Array<{
+            title?: string;
+            description?: string;
+            start_timestamp?: string | number;
+            stop_timestamp?: string | number;
+          }>;
+        }).epg_listings ?? [];
+      const list: EpgProgramme[] = [];
+      for (const l of listings) {
+        const startMs = Number(l.start_timestamp) * 1000;
+        const endMs = Number(l.stop_timestamp) * 1000;
+        const title = fromBase64(l.title).trim();
+        if (!title || !(endMs > startMs)) continue;
+        const desc = fromBase64(l.description).trim().slice(0, DESCRIPTION_MAX);
+        list.push({ title, startMs, endMs, ...(desc && { desc }) });
+      }
+      if (list.length) added[epgKeys(ch)[0]] = list.sort((a, b) => a.startMs - b.startMs);
+    } catch {
+      // The provider has none for it; the channel shows without a guide.
+    }
+  }
+  if (Object.keys(added).length) update({ epg: { ...state.get().epg, ...added } });
 }
 
 /** The guide again when it is older than half a day. */
@@ -596,8 +725,10 @@ export function refreshPlaylists(): Promise<void> {
 /** The playlists, then the guide, again where they are old. */
 export async function refreshIptvIfStale(): Promise<void> {
   await loadIptv();
-  const { playlists } = state.get();
-  if (playlists.some((p) => Date.now() - p.updatedAt > PLAYLIST_STALE_MS))
+  const { playlists, channels } = state.get();
+  // Channels lost from storage come back from their playlists.
+  const lost = playlists.length > 0 && !channels.length;
+  if (lost || playlists.some((p) => Date.now() - p.updatedAt > PLAYLIST_STALE_MS))
     await refreshPlaylists();
   await refreshEpgIfStale();
 }

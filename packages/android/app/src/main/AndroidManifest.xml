@@ -72,6 +72,12 @@
             android:targetActivity=".MainActivity" />
 
         <activity
+            android:name=".MultiViewActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:exported="false"
+            android:theme="@style/Theme.AIOStreams" />
+
+        <activity
             android:name=".OpenVideoActivity"
             android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar">

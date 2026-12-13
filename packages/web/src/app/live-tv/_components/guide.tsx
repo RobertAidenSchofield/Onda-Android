@@ -24,6 +24,11 @@ const CHANNEL_COLUMN = 264;
 const PX_PER_MINUTE = 5;
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
+/**
+ * A day's guide runs on into the next morning, as an IPTV player's does: late
+ * at night there is still what follows to see, and to move to.
+ */
+export const GUIDE_SPAN = DAY + 6 * 60 * MINUTE;
 const HALF_HOUR = 30 * MINUTE;
 /** Programmes are drawn a chunk at a time, so a scroll redraws rows only now and then. */
 const CHUNK_PX = 600;
@@ -149,7 +154,7 @@ export function Guide({
     height: 0,
   });
   const openMenu = useOpenItemMenu();
-  const dayEnd = dayStart + DAY;
+  const dayEnd = dayStart + GUIDE_SPAN;
   const width = CHANNEL_COLUMN + xOf(dayEnd, dayStart);
   const [keys, setFocus] = useKeyFocus(placed, onFocus);
   const focus = { row: Math.min(keys.row, channels.length - 1), at: keys.at };
@@ -386,7 +391,7 @@ const Ruler = React.memo(function Ruler({
   corner?: React.ReactNode;
 }) {
   const marks: React.ReactNode[] = [];
-  for (let at = dayStart; at < dayStart + DAY; at += HALF_HOUR) {
+  for (let at = dayStart; at < dayStart + GUIDE_SPAN; at += HALF_HOUR) {
     const x = xOf(at, dayStart);
     if (x + xOf(dayStart + HALF_HOUR, dayStart) < left || x > right) continue;
     marks.push(
@@ -443,7 +448,7 @@ const GuideRow = React.memo(function GuideRow({
   hideScores?: boolean;
 }) {
   const { client } = useSession();
-  const dayEnd = dayStart + DAY;
+  const dayEnd = dayStart + GUIDE_SPAN;
   const logo = channel && channelArt(client, channel, { maxWidth: 96 });
   const cells: React.ReactNode[] = [];
   for (const p of programmes ?? []) {

@@ -1,7 +1,7 @@
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
-import { BiCog, BiGridAlt, BiListUl, BiRefresh, BiServer } from 'react-icons/bi';
+import { BiCog, BiGridAlt, BiListUl, BiRefresh, BiServer, BiWindows } from 'react-icons/bi';
 import { toast } from 'sonner';
 import { Button } from '@aiostreams/ui/button';
 import { cn } from '@aiostreams/ui/core/styling';
@@ -10,7 +10,8 @@ import { useSession } from '@/lib/jellyfin/session';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { airTime } from '@/lib/format';
 import { storage } from '@/lib/storage';
-import { expandPlayback, usePlayback } from '@/lib/playback/session';
+import { closePlayback, expandPlayback, usePlayback } from '@/lib/playback/session';
+import { appBridge } from '@/lib/hosts/shell/bridge';
 import { focusOn, isTextField, useAction } from '@/lib/input';
 import {
   ALL,
@@ -29,16 +30,15 @@ import {
 import { ChannelList } from '@/features/live-tv/channel-list';
 import { NumberEntry, useNumberEntry } from '@/features/live-tv/channel-number';
 import { MATCHES, extrasOf, playIptv, useIptvLive } from '@/features/live-tv/iptv-live';
-import { refreshIptvIfStale, refreshPlaylists } from '@/features/live-tv/iptv-store';
+import { fillShortEpg, refreshIptvIfStale, refreshPlaylists } from '@/features/live-tv/iptv-store';
 import { useScoreboards, useSportsPreferences } from '@/features/sports/sports';
 import { MatchBoard } from '@/features/sports/match-badge';
 import { ChannelDetails, Preview } from './channel-details';
-import { Guide, programmeAt } from './guide';
+import { GUIDE_SPAN, Guide, programmeAt } from './guide';
 import { DayPicker, dayName, dayOffsets, midnight } from './day-picker';
 import { GroupButton, GroupDrawer, NowPanel } from './iptv-guide-parts';
 import { PAGE } from './page-frame';
 
-const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 /** Moving through the guide waits this long before the details follow. */
 const DETAILS_DELAY_MS = 150;
@@ -130,7 +130,7 @@ export function IptvLiveTv({
   const schedules = React.useMemo(
     () =>
       guide
-        ? schedulesFor(dayStart, dayStart + DAY_MS)
+        ? schedulesFor(dayStart, dayStart + GUIDE_SPAN)
         : schedulesFor(hour - HOUR_MS, hour + 12 * HOUR_MS),
     [schedulesFor, guide, dayStart, hour]
   );
@@ -183,6 +183,37 @@ export function IptvLiveTv({
   }, [placedFor]);
 
   const shown = channels[active] as BaseItemDto | undefined;
+
+  // Channels the guide leaves out ask their Xtream provider, around the one on show.
+  React.useEffect(() => {
+    const near = channels.slice(Math.max(0, active - 4), active + 10);
+    const timer = window.setTimeout(
+      () => void fillShortEpg(near.map((c) => c.Id!).filter(Boolean)),
+      400
+    );
+    return () => window.clearTimeout(timer);
+  }, [channels, active]);
+
+  // Multi-View is the Android app's own screen, given the group on show.
+  const multiView =
+    appBridge()?.platform === 'android'
+      ? () => {
+          const list = channels.filter((c) => extrasOf(c)?.url);
+          if (!list.length) return;
+          closePlayback();
+          setDrawer(false);
+          const first = Math.max(0, list.findIndex((c) => c.Id === shown?.Id));
+          appBridge()?.send({
+            type: 'multiview',
+            channels: list.map((c) => ({
+              name: c.Name ?? '',
+              number: c.ChannelNumber ?? null,
+              url: extrasOf(c)!.url,
+            })),
+            slots: [first, -1, -1, -1],
+          } as never);
+        }
+      : undefined;
   const shownProgrammes = shown ? schedules.get(shown.Id!) : undefined;
 
   const watch = (channel: BaseItemDto) => {
@@ -288,6 +319,18 @@ export function IptvLiveTv({
       >
         {guide ? <Trans>List</Trans> : <Trans>Guide</Trans>}
       </Button>
+      {multiView && (
+        <Button
+          data-ui="iptv-multiview"
+          size="sm"
+          intent="gray-subtle"
+          rounded
+          leftIcon={<BiWindows className="text-lg" />}
+          onClick={multiView}
+        >
+          <Trans>Multi-View</Trans>
+        </Button>
+      )}
       <Button
         data-ui="iptv-manage"
         size="sm"

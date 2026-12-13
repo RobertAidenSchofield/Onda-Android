@@ -65,6 +65,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -150,9 +151,11 @@ class MainActivity : ComponentActivity() {
         mini = MiniPlayer(playback.stage, web, send = { bridge.send(it) }) { playback.subtitlesShown = it }
 
         val app = WebApp(BuildConfig.WEB_URL.ifEmpty { null })
-        app.configure(web, ::chooseFiles, players::open, ::onRendererGone) { path ->
-            if (::player.isInitialized) player.thumbnail(path) else null
-        }
+        app.configure(
+            web, ::chooseFiles, players::open, ::onRendererGone,
+            thumbnail = { path -> if (::player.isInitialized) player.thumbnail(path) else null },
+            guide = { id -> id.takeIf(GUIDE_ID::matches)?.let { File(guideDir, "$it.json") } },
+        )
         val queue = Downloads.queue(this)
         queue.send = { message -> runOnUiThread { bridge.send(message) } }
         downloads = DownloadChannel(queue, onAdd = { askForNotifications() })
@@ -333,6 +336,8 @@ class MainActivity : ComponentActivity() {
             "voice-search" -> voice.listen()
             "voice-cancel" -> voice.cancel()
             "download-folder" -> runOnUiThread(::chooseDownloadFolder)
+            "onda-epg" -> readGuide(message)
+            "multiview" -> openMultiView(message)
             "onda-fetch" -> {
                 val reqId = message["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val reqUrl = message["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -698,6 +703,62 @@ class MainActivity : ComponentActivity() {
         noteDoing()
     }
 
+    /** Multi-View, over the page, with the page's channels: the group on show. */
+    private fun openMultiView(message: JsonObject) {
+        val list = message["channels"]?.jsonArray ?: return
+        MultiViewHandoff.channels = list.mapNotNull { entry ->
+            val o = entry as? JsonObject ?: return@mapNotNull null
+            val url = o["url"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            MultiViewChannel(
+                name = o["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                number = o["number"]?.jsonPrimitive?.contentOrNull,
+                url = url,
+            )
+        }
+        MultiViewHandoff.slots = message["slots"]?.jsonArray
+            ?.map { it.jsonPrimitive.intOrNull ?: -1 }?.toIntArray() ?: intArrayOf(0)
+        // The preview lets go of its decoder first: Multi-View wants every one.
+        player.change(Change(paused = true))
+        MultiViewActivity.start(this)
+    }
+
+    private val guideDir by lazy { File(cacheDir, "epg").apply { mkdirs() } }
+
+    /**
+     * An IPTV guide, read here as it downloads (see [XmltvGuide]); the page
+     * fetches the rows from `/__epg/<id>` when told they are ready.
+     */
+    private fun readGuide(message: JsonObject) {
+        val id = message["id"]?.jsonPrimitive?.contentOrNull?.takeIf(GUIDE_ID::matches) ?: return
+        val url = message["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val keys = message["keys"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.toHashSet() ?: hashSetOf()
+        val from = message["from"]?.jsonPrimitive?.longOrNull ?: 0L
+        val to = message["to"]?.jsonPrimitive?.longOrNull ?: Long.MAX_VALUE
+        val descMax = message["descMax"]?.jsonPrimitive?.intOrNull ?: 320
+        Thread({
+            val answer = try {
+                // Left over from a read the page never collected.
+                guideDir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000 }?.forEach { it.delete() }
+                val result = XmltvGuide.read(url, keys, from, to, descMax, File(guideDir, "$id.json"))
+                buildJsonObject {
+                    put("type", "onda-epg-result")
+                    put("id", id)
+                    put("ok", true)
+                    put("programmes", result.programmes)
+                    put("channels", result.channels)
+                }
+            } catch (e: Throwable) {
+                buildJsonObject {
+                    put("type", "onda-epg-result")
+                    put("id", id)
+                    put("ok", false)
+                    put("error", if (e is OutOfMemoryError) "Too large to load on this device" else e.message ?: e.javaClass.simpleName)
+                }
+            }
+            runOnUiThread { bridge.send(answer) }
+        }, "onda-epg").start()
+    }
+
     /** Fetches an IPTV playlist or XMLTV EPG URL natively (bypassing WebView CORS/mixed-content blocks). */
     private fun fetchForWeb(reqId: String, reqUrl: String) {
         Thread({
@@ -787,5 +848,6 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val MAX_PAGE_TEXT = 4000
         const val MAX_FONT_BYTES = 20 shl 20
+        val GUIDE_ID = Regex("[A-Za-z0-9-]{1,64}")
     }
 }
