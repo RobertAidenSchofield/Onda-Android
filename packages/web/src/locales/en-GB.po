@@ -1945,6 +1945,10 @@ msgstr "Esc"
 msgid "Evens out loud and quiet scenes, for listening at a low volume. Not for sound passed through."
 msgstr "Evens out loud and quiet scenes, for listening at a low volume. Not for sound passed through."
 
+#: src/app/live-tv/_components/iptv-panel.tsx
+msgid "Every {choice} hours"
+msgstr "Every {choice} hours"
+
 #: src/app/item/_components/details.tsx
 msgid "Every {list}"
 msgstr "Every {list}"
@@ -1952,6 +1956,10 @@ msgstr "Every {list}"
 #: src/app/item/_components/details.tsx
 msgid "Every {list} at {time}"
 msgstr "Every {list} at {time}"
+
+#: src/app/live-tv/_components/iptv-panel.tsx
+msgid "Every day"
+msgstr "Every day"
 
 #: src/app/history/page.tsx
 #: src/app/settings/page.tsx
@@ -2609,6 +2617,10 @@ msgstr "Language and output"
 msgid "Large"
 msgstr "Large"
 
+#: src/app/live-tv/_components/iptv-panel.tsx
+msgid "Last refreshed {when}"
+msgstr "Last refreshed {when}"
+
 #: src/app/live-tv/_components/channel-details.tsx
 #: src/components/shell/update-prompt.tsx
 msgid "Later"
@@ -2967,6 +2979,7 @@ msgid "mpv.conf, input.conf, scripts and shaders in this folder apply to the bui
 msgstr "mpv.conf, input.conf, scripts and shaders in this folder apply to the built-in mpv."
 
 #: src/app/live-tv/_components/iptv-live-tv.tsx
+#: src/features/player/options.tsx
 msgid "Multi-View"
 msgstr "Multi-View"
 
@@ -3170,6 +3183,10 @@ msgstr "No playable version was found"
 msgid "No playlists yet. Make one here, or add a title to one from its menu."
 msgstr "No playlists yet. Make one here, or add a title to one from its menu."
 
+#: src/app/live-tv/_components/guide.tsx
+msgid "No programme information"
+msgstr "No programme information"
+
 #: src/lib/jellyfin/servers.ts
 msgid "No server answered at that address."
 msgstr "No server answered at that address."
@@ -3241,6 +3258,10 @@ msgstr "not found"
 #: src/app/settings/player.tsx
 msgid "Not found on this computer. Choose where {name} is installed."
 msgstr "Not found on this computer. Choose where {name} is installed."
+
+#: src/app/live-tv/_components/iptv-panel.tsx
+msgid "Not loaded yet"
+msgstr "Not loaded yet"
 
 #: src/app/settings/_components/css-items.tsx
 #: src/features/versions/external-prompt.tsx
@@ -3361,6 +3382,7 @@ msgstr "NZB user agent"
 msgid "Ocean"
 msgstr "Ocean"
 
+#: src/app/live-tv/_components/iptv-panel.tsx
 #: src/app/settings/audio.tsx
 #: src/app/settings/streaming.tsx
 #: src/app/settings/subtitles.tsx
@@ -4292,6 +4314,10 @@ msgstr "Red"
 #: src/components/media/no-catalogs.tsx
 msgid "Refresh"
 msgstr "Refresh"
+
+#: src/app/live-tv/_components/iptv-panel.tsx
+msgid "Refresh the guide"
+msgstr "Refresh the guide"
 
 #: src/lib/hosts/shell/player.ts
 msgid "refused"

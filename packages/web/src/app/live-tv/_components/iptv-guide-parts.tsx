@@ -162,9 +162,8 @@ export interface GuideGroup {
 }
 
 /**
- * The groups, over the guide's left edge, as an IPTV player keeps them; the
- * guide keeps the whole width the rest of the time. Back or Right closes it
- * without changing group.
+ * The groups, over the guide's left edge, where the screen is too narrow for
+ * the rail. Back closes it without changing group.
  */
 export function GroupDrawer({
   open,
@@ -183,16 +182,6 @@ export function GroupDrawer({
   onClose(): void;
 }) {
   const list = React.useRef<HTMLDivElement>(null);
-  // Right closes it, as nothing lies right of the groups.
-  useAction(
-    'nav.right',
-    () => {
-      const dialog = list.current?.closest('[role=dialog]');
-      if (!dialog?.contains(document.activeElement)) return false;
-      onClose();
-    },
-    open
-  );
   return (
     <Drawer
       data-ui="live-drawer"
@@ -236,5 +225,133 @@ export function GroupDrawer({
         </div>
       </div>
     </Drawer>
+  );
+}
+
+export interface RailEntry {
+  id: string;
+  name: string;
+  /** Trails the name, as on the Apple TV app's rail. */
+  icon?: React.ReactNode;
+  count?: number;
+  onPress(): void;
+}
+
+/**
+ * The groups down the guide's left side, as the Apple TV app keeps them: the
+ * pinned ones, Multi-View, then the playlists' own. Moving only highlights a
+ * group; OK opens it. Focus coming in lands on the group shown.
+ */
+export function GroupRail({
+  entries,
+  selected,
+  actions,
+  onRight,
+  className,
+}: {
+  entries: RailEntry[];
+  selected: string;
+  /** The buttons under the groups: the list view, the playlists, refresh. */
+  actions: React.ReactNode;
+  /** Right, from anywhere in the rail: back into the channels. */
+  onRight(): void;
+  className?: string;
+}) {
+  const list = React.useRef<HTMLDivElement>(null);
+  const rail = React.useRef<HTMLElement>(null);
+  // Right always goes back to the channels, not to whatever lies nearest that way.
+  useAction('nav.right', () => {
+    if (!rail.current?.contains(document.activeElement)) return false;
+    onRight();
+  });
+  // The group shown stays in sight as groups change.
+  React.useEffect(() => {
+    list.current
+      ?.querySelector<HTMLElement>('[aria-current=true]')
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [selected]);
+  return (
+    <nav
+      ref={rail}
+      data-ui="live-rail"
+      aria-label={t`Groups`}
+      className={cn(
+        'flex min-h-0 flex-col gap-2 rounded-[22px] border border-white/[0.12] bg-white/[0.06] p-2 backdrop-blur-xl',
+        className
+      )}
+    >
+      <div
+        ref={list}
+        role="list"
+        data-nav-enter="[aria-current=true]"
+        className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto [scrollbar-width:none]"
+      >
+        {entries.map((entry) => {
+          const current = entry.id === selected;
+          return (
+            <button
+              key={entry.id}
+              type="button"
+              role="listitem"
+              data-ui="live-rail-item"
+              data-id={entry.id}
+              aria-current={current}
+              className={cn(
+                'flex min-h-11 flex-none items-center gap-3 rounded-[14px] border px-3.5 text-start text-[15px] outline-none transition-[background-color,transform] duration-150',
+                current
+                  ? 'border-white/[0.22] bg-white/[0.16] font-semibold text-white'
+                  : 'border-transparent font-medium text-white/80',
+                'hover:bg-white/[0.1] focus-visible:scale-[1.03] focus-visible:border-white/60 focus-visible:bg-white/95 focus-visible:font-semibold focus-visible:text-black'
+              )}
+              onClick={entry.onPress}
+            >
+              <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+              {entry.icon ? (
+                <span className="flex-none text-lg">{entry.icon}</span>
+              ) : (
+                entry.count !== undefined && (
+                  <span className="flex-none text-xs tabular-nums opacity-60">
+                    {entry.count}
+                  </span>
+                )
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <div
+        data-ui="live-rail-actions"
+        className="flex flex-none flex-col gap-1 border-t border-white/10 pt-2"
+      >
+        {actions}
+      </div>
+    </nav>
+  );
+}
+
+/** One of the rail's actions, a row under its groups. */
+export function RailAction({
+  icon,
+  label,
+  busy,
+  onPress,
+  ...rest
+}: {
+  icon: React.ReactNode;
+  label: React.ReactNode;
+  busy?: boolean;
+  onPress(): void;
+} & Omit<React.ComponentProps<'button'>, 'onClick'>) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      aria-busy={busy || undefined}
+      className="flex min-h-9 items-center gap-3 rounded-[12px] px-3.5 text-start text-sm font-medium text-white/70 outline-none hover:bg-white/[0.1] focus-visible:bg-white/95 focus-visible:text-black"
+      onClick={onPress}
+    >
+      <span className={cn('flex-none text-base', busy && 'animate-spin')}>{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+    </button>
   );
 }

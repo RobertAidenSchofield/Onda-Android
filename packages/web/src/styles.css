@@ -415,9 +415,9 @@ html[data-pointer-focus] :focus-visible [data-focus-frame] {
    channels, until its cell's end leaves no room. */
 [data-ui='guide-cell'] > [data-name='text'] {
   padding-inline-start: max(
-    0.5rem,
+    0.75rem,
     min(
-      calc(var(--guide-scroll, 0px) - var(--x) + 0.5rem),
+      calc(var(--guide-scroll, 0px) - var(--x) + 0.75rem),
       calc(var(--w) - 3rem)
     )
   );

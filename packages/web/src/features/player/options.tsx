@@ -15,6 +15,7 @@ import {
   LuFilePlus,
   LuGalleryVerticalEnd,
   LuGauge,
+  LuGrid2X2,
   LuLayers,
   LuListOrdered,
   LuListVideo,
@@ -568,6 +569,7 @@ export function OptionButtons({
   onEpisodes,
   onChapters,
   onChannels,
+  onMultiView,
   onPlaylist,
   onAddFile,
   onSyncByEar,
@@ -583,6 +585,8 @@ export function OptionButtons({
   onEpisodes?: () => void;
   onChapters?: () => void;
   onChannels?: () => void;
+  /** A live channel: Multi-View with it in the first view. */
+  onMultiView?: () => void;
   onPlaylist?: () => void;
   onAddFile(): void;
   onSyncByEar(): void;
@@ -630,6 +634,11 @@ export function OptionButtons({
       {onChannels && (
         <ControlButton name="channels" label={t`Channels`} onClick={onChannels}>
           <LuTv />
+        </ControlButton>
+      )}
+      {onMultiView && (
+        <ControlButton name="multiview" label={t`Multi-View`} onClick={onMultiView}>
+          <LuGrid2X2 />
         </ControlButton>
       )}
       {onEpisodes && (

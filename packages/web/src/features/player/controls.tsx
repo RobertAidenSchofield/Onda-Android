@@ -104,6 +104,7 @@ export function PlayerControls({
   onParty,
   quality,
   live = false,
+  onMultiView,
   showAtOpen = false,
 }: {
   item: BaseItemDto;
@@ -126,6 +127,8 @@ export function PlayerControls({
   quality?: Quality;
   /** A channel: the programme in place of the seek bar, and zapping. */
   live?: boolean;
+  /** A live channel: Multi-View with it in the first view. */
+  onMultiView?: () => void;
   showAtOpen?: boolean;
 }) {
   const { state } = player;
@@ -746,6 +749,7 @@ export function PlayerControls({
                 ? () => setChannels(true)
                 : undefined
             }
+            onMultiView={onMultiView}
             onPlaylist={playlist ? () => setListing(true) : undefined}
             onAddFile={() => fileInput.current?.click()}
             onSyncByEar={() => setByEar(true)}

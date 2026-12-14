@@ -4,8 +4,10 @@ import { BiBell } from 'react-icons/bi';
 import { cn } from '@aiostreams/ui/core/styling';
 import { useSession } from '@/lib/jellyfin/session';
 import { airTime, clockTime } from '@/lib/format';
+import { dayName } from './day-picker';
 import { move, runAction } from '@/lib/input';
 import {
+  airedShare,
   caughtUp,
   channelArt,
   endOf,
@@ -18,9 +20,9 @@ import { CachedImage } from '@/components/cached-image';
 import { OVERSCAN, useKeyFocus } from '@/features/live-tv/channel-list';
 import { useOpenItemMenu } from '@/components/media/item-menu';
 
-const ROW = 64;
+const ROW = 72;
 const RULER = 40;
-const CHANNEL_COLUMN = 264;
+const CHANNEL_COLUMN = 248;
 const PX_PER_MINUTE = 5;
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -35,6 +37,8 @@ const CHUNK_PX = 600;
 /** Room kept between the active programme and the edges as keys move it. */
 const EDGE_PX = 80;
 const EDGE_ROWS = 2;
+/** A programme this wide shows its times under its title, as on the Apple TV app. */
+const TIMED_WIDTH = CHANNEL_COLUMN * 0.55;
 
 const xOf = (at: number, dayStart: number) =>
   ((at - dayStart) / MINUTE) * PX_PER_MINUTE;
@@ -65,20 +69,18 @@ export function GuidePlaceholder({ className }: { className?: string }) {
       {Array.from({ length: 12 }, (_, i) => (
         <div key={i} className="flex" style={{ height: ROW }}>
           <div
-            className="flex flex-none items-center gap-2 pe-2"
+            className="flex flex-none py-[5px] pe-2.5"
             style={{ width: CHANNEL_COLUMN }}
           >
-            <span className="w-8 flex-none" />
-            <div className="h-10 w-16 flex-none rounded-md bg-white/5" />
-            <div className="h-3 flex-1 rounded-full bg-white/5" />
+            <div className="flex-1 rounded-[14px] bg-white/5" />
           </div>
           {PLACEHOLDER_ROWS[i % PLACEHOLDER_ROWS.length].map((length, j) => (
             <div
               key={j}
-              className="my-1 flex-none px-0.5"
+              className="flex-none py-[5px] pe-2"
               style={{ width: length * halfHour }}
             >
-              <div className="h-full rounded-lg bg-white/[0.04]" />
+              <div className="h-full rounded-2xl bg-white/[0.04]" />
             </div>
           ))}
         </div>
@@ -360,13 +362,20 @@ export function Guide({
       }}
     >
       <div className="relative" style={{ width, height: RULER + total * ROW }}>
-        <Ruler dayStart={dayStart} left={left} right={right} corner={corner} />
+        <Ruler
+          dayStart={dayStart}
+          left={left}
+          right={right}
+          corner={corner ?? <Corner dayStart={dayStart} now={now} />}
+          nowX={nowX}
+          now={now}
+        />
         {rows}
         {nowX !== null && (
           <div
             data-ui="guide-now"
             aria-hidden
-            className="pointer-events-none absolute z-[1] w-0.5 bg-red-500"
+            className="pointer-events-none absolute z-[1] w-0.5 bg-[rgb(var(--color-brand-400))] opacity-85"
             style={{
               left: CHANNEL_COLUMN + nowX,
               top: RULER,
@@ -379,28 +388,64 @@ export function Guide({
   );
 }
 
+/** The day over the channels, as the Apple TV app's guide has it: "Today · Sun 13 Dec". */
+function Corner({ dayStart, now }: { dayStart: number; now: number }) {
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const offset = Math.round((dayStart - today) / DAY);
+  const date = new Date(dayStart).toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+  const name = Math.abs(offset) <= 1 ? `${dayName(offset, dayStart)} · ${date}` : date;
+  return (
+    <span className="truncate ps-3 text-[13px] text-white/70">{name}</span>
+  );
+}
+
+/** Room either side of the now pill, where the half hours it would cover step aside. */
+const PILL_ROOM = 40;
+/** About as wide as a half hour's label. */
+const LABEL_WIDTH = 64;
+
 const Ruler = React.memo(function Ruler({
   dayStart,
   left,
   right,
   corner,
+  nowX,
+  now,
 }: {
   dayStart: number;
   left: number;
   right: number;
   corner?: React.ReactNode;
+  nowX: number | null;
+  now: number;
 }) {
   const marks: React.ReactNode[] = [];
   for (let at = dayStart; at < dayStart + GUIDE_SPAN; at += HALF_HOUR) {
     const x = xOf(at, dayStart);
     if (x + xOf(dayStart + HALF_HOUR, dayStart) < left || x > right) continue;
+    // A label runs right from its half hour; the pill sits either side of now.
+    if (nowX !== null && x < nowX + PILL_ROOM && x + LABEL_WIDTH > nowX - PILL_ROOM) continue;
+    const midnight = new Date(at).getHours() === 0 && new Date(at).getMinutes() === 0;
     marks.push(
       <span
         key={at}
-        className="absolute top-0 flex h-full items-center border-s border-white/10 ps-2 text-xs tabular-nums text-[--muted]"
+        className="absolute top-0 flex h-full items-center gap-2 whitespace-nowrap text-[13px] tabular-nums text-white/60"
         style={{ left: CHANNEL_COLUMN + x }}
       >
         {clockTime(at)}
+        {midnight && (
+          <span className="text-white/45">
+            {new Date(at).toLocaleDateString(undefined, {
+              weekday: 'short',
+              day: 'numeric',
+              month: 'short',
+            })}
+          </span>
+        )}
       </span>
     );
   }
@@ -411,8 +456,17 @@ const Ruler = React.memo(function Ruler({
       style={{ height: RULER }}
     >
       {marks}
+      {nowX !== null && (
+        <span
+          data-ui="guide-now-pill"
+          className="absolute top-1/2 z-[1] -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-[rgb(var(--color-brand-400))] px-2.5 py-0.5 text-xs font-bold tabular-nums text-black"
+          style={{ left: CHANNEL_COLUMN + nowX }}
+        >
+          {clockTime(now)}
+        </span>
+      )}
       <div
-        className="sticky start-0 z-[1] flex h-full items-center bg-[--background]"
+        className="sticky start-0 z-[2] flex h-full items-center bg-[--background]"
         style={{ width: CHANNEL_COLUMN }}
       >
         {corner}
@@ -475,27 +529,31 @@ const GuideRow = React.memo(function GuideRow({
         data-reminder={reminded.has(p.Id!) || undefined}
         data-match={match ? match.state : undefined}
         data-active={focused || undefined}
-        data-focus-frame={focused || undefined}
+        // The Apple TV app's tiles: clear glass, a little brighter on air, and
+        // the focused one a white card standing out of its row.
         className={cn(
-          'absolute inset-y-1 overflow-hidden rounded-lg py-1.5 text-start',
+          'absolute flex flex-col justify-center overflow-hidden rounded-2xl border text-start transition-[inset,background-color] duration-150',
           focused
-            ? 'bg-white text-black'
-            : airing
-              ? 'bg-white/15 hover:bg-white/20'
-              : 'bg-white/[0.07] hover:bg-white/15',
-          gone && !focused && 'text-[--muted] opacity-60'
+            ? 'inset-y-0 z-[1] border-white/60 bg-white/95 text-[#0B0C10] shadow-[0_14px_28px_rgba(0,0,0,0.55)]'
+            : cn(
+                'inset-y-[5px] border-white/10 hover:bg-white/[0.16]',
+                airing ? 'bg-white/[0.12]' : 'bg-white/[0.05]'
+              ),
+          !focused && endOf(p) <= now && (gone ? 'opacity-55' : 'opacity-80')
         )}
         style={
           {
-            left: CHANNEL_COLUMN + x + 2,
-            width: Math.max(0, w - 4),
+            left: CHANNEL_COLUMN + x,
+            width: Math.max(0, w - 8),
             '--x': `${x}px`,
             '--w': `${w}px`,
           } as React.CSSProperties
         }
       >
-        <div data-name="text" className="pe-2">
-          <p className="truncate text-sm font-semibold">{p.Name}</p>
+        <div data-name="text" className="pe-3">
+          <p className={cn('truncate text-[15px]', focused ? 'font-semibold' : 'font-medium')}>
+            {p.Name}
+          </p>
           {match ? (
             <MatchBadge
               fixture={match}
@@ -504,19 +562,33 @@ const GuideRow = React.memo(function GuideRow({
               className={focused ? 'text-black' : 'text-gray-200'}
             />
           ) : (
-            <p
-              className={cn(
-                'truncate text-xs tabular-nums',
-                focused ? 'text-black/70' : 'text-[--muted]'
-              )}
-            >
-              {reminded.has(p.Id!) && (
-                <BiBell aria-label={t`Reminder`} className="me-1 inline" />
-              )}
-              {p.StartDate && airTime(p.StartDate)}
-            </p>
+            w > TIMED_WIDTH && (
+              <p
+                className={cn(
+                  'truncate text-[13px] tabular-nums',
+                  focused ? 'text-[#44474D]' : 'text-white/60'
+                )}
+              >
+                {reminded.has(p.Id!) && (
+                  <BiBell aria-label={t`Reminder`} className="me-1 inline" />
+                )}
+                {p.StartDate && airTime(p.StartDate)}
+                {p.EndDate && ` – ${airTime(p.EndDate)}`}
+              </p>
+            )
           )}
         </div>
+        {focused && airing && (
+          <span
+            aria-hidden
+            className="absolute inset-x-3 bottom-2 h-1 overflow-hidden rounded-full bg-black/15"
+          >
+            <span
+              className="block h-full rounded-full bg-[#0B0C10]"
+              style={{ width: `${airedShare(p, now) * 100}%` }}
+            />
+          </span>
+        )}
       </div>
     );
   }
@@ -532,15 +604,20 @@ const GuideRow = React.memo(function GuideRow({
       <div
         data-ui="guide-channel"
         data-row={index}
-        className="sticky start-0 z-[2] flex h-full items-center gap-2 bg-[--background] pe-2"
+        className="sticky start-0 z-[2] flex h-full bg-[--background] py-[5px] pe-2.5"
         style={{ width: CHANNEL_COLUMN }}
       >
         {channel ? (
-          <>
-            <span className="w-8 flex-none text-end text-xs tabular-nums text-[--muted]">
-              {channel.ChannelNumber}
-            </span>
-            <div className="relative flex h-10 w-16 flex-none items-center justify-center overflow-hidden rounded-md bg-white/5">
+          // A card, lifted while a programme of its row has the keys.
+          <div
+            className={cn(
+              'flex min-w-0 flex-1 items-center gap-3 rounded-[14px] border px-2.5 transition-colors duration-150',
+              focusAt !== undefined
+                ? 'border-white/25 bg-white/15'
+                : 'border-white/[0.08] bg-white/[0.05]'
+            )}
+          >
+            <div className="relative flex size-10 flex-none items-center justify-center overflow-hidden rounded-[10px] bg-[#292929]">
               {logo && (
                 <CachedImage
                   src={logo}
@@ -552,12 +629,17 @@ const GuideRow = React.memo(function GuideRow({
                 <span className="absolute end-1 top-1 size-2 rounded-full bg-brand-500" />
               )}
             </div>
-            <span className="line-clamp-2 min-w-0 text-sm font-semibold leading-tight [overflow-wrap:anywhere]">
+            <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">
+              {channel.ChannelNumber && (
+                <span className="me-2 text-[13px] font-medium tabular-nums text-white/50">
+                  {channel.ChannelNumber}
+                </span>
+              )}
               {channel.Name}
             </span>
-          </>
+          </div>
         ) : (
-          <div className="h-10 w-full animate-pulse rounded-md bg-white/5" />
+          <div className="flex-1 animate-pulse rounded-[14px] bg-white/5" />
         )}
       </div>
       {cells}
@@ -569,22 +651,22 @@ const GuideRow = React.memo(function GuideRow({
           data-active={focusAt !== undefined || undefined}
           data-focus-frame={focusAt !== undefined || undefined}
           className={cn(
-            'absolute inset-y-1 flex items-center overflow-hidden rounded-lg text-sm',
+            'absolute flex items-center overflow-hidden rounded-2xl border text-[15px]',
             focusAt !== undefined
-              ? 'bg-white text-black'
-              : 'bg-white/[0.04] text-[--muted]'
+              ? 'inset-y-0 border-white/25 bg-white/[0.18] text-white'
+              : 'inset-y-[5px] border-white/10 bg-white/[0.05] text-white/50'
           )}
           style={
             {
-              left: CHANNEL_COLUMN + 2,
-              width: xOf(dayEnd, dayStart) - 4,
+              left: CHANNEL_COLUMN,
+              width: xOf(dayEnd, dayStart) - 8,
               '--x': '0px',
               '--w': `${xOf(dayEnd, dayStart)}px`,
             } as React.CSSProperties
           }
         >
           <span data-name="text" className="truncate">
-            {channel?.Name}
+            {t`No programme information`}
           </span>
         </div>
       )}

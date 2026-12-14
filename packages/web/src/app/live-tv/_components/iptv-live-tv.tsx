@@ -1,7 +1,17 @@
 import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import React from 'react';
-import { BiCog, BiGridAlt, BiListUl, BiRefresh, BiServer, BiWindows } from 'react-icons/bi';
+import {
+  BiCog,
+  BiGridAlt,
+  BiHeart,
+  BiHistory,
+  BiListUl,
+  BiRefresh,
+  BiServer,
+  BiTrophy,
+  BiWindows,
+} from 'react-icons/bi';
 import { toast } from 'sonner';
 import { Button } from '@aiostreams/ui/button';
 import { cn } from '@aiostreams/ui/core/styling';
@@ -10,11 +20,12 @@ import { useSession } from '@/lib/jellyfin/session';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { airTime } from '@/lib/format';
 import { storage } from '@/lib/storage';
-import { closePlayback, expandPlayback, usePlayback } from '@/lib/playback/session';
-import { appBridge } from '@/lib/hosts/shell/bridge';
+import { expandPlayback, usePlayback } from '@/lib/playback/session';
 import { focusOn, isTextField, useAction } from '@/lib/input';
 import {
   ALL,
+  FAVOURITES,
+  RECENT,
   airingAt,
   endOf,
   lastChannelId,
@@ -31,13 +42,25 @@ import { ChannelList } from '@/features/live-tv/channel-list';
 import { NumberEntry, useNumberEntry } from '@/features/live-tv/channel-number';
 import { MATCHES, extrasOf, playIptv, useIptvLive } from '@/features/live-tv/iptv-live';
 import { fillShortEpg, refreshIptvIfStale, refreshPlaylists } from '@/features/live-tv/iptv-store';
+import {
+  hasMultiView,
+  openMultiView,
+  setMultiViewLineup,
+} from '@/features/live-tv/multi-view';
 import { useScoreboards, useSportsPreferences } from '@/features/sports/sports';
 import { MatchBoard } from '@/features/sports/match-badge';
 import { ChannelDetails, Preview } from './channel-details';
 import { GUIDE_SPAN, Guide, programmeAt } from './guide';
 import { DayPicker, dayName, dayOffsets, midnight } from './day-picker';
-import { GroupButton, GroupDrawer, NowPanel } from './iptv-guide-parts';
-import { PAGE } from './page-frame';
+import {
+  GroupButton,
+  GroupDrawer,
+  GroupRail,
+  NowPanel,
+  RailAction,
+  type RailEntry,
+} from './iptv-guide-parts';
+import { PAGE, WIDE } from './page-frame';
 
 const HOUR_MS = 3_600_000;
 /** Moving through the guide waits this long before the details follow. */
@@ -46,6 +69,13 @@ const DETAILS_DELAY_MS = 150;
 const SIDE_BY_SIDE = '(min-width: 768px)';
 const VIEW_KEY = 'onda-iptv-view';
 const noRange = () => {};
+/** The groups the rail keeps first, each with its icon. */
+const PINNED: Record<string, React.ReactNode> = {
+  [MATCHES]: <BiTrophy />,
+  [FAVOURITES]: <BiHeart />,
+  [RECENT]: <BiHistory />,
+  [ALL]: <BiGridAlt />,
+};
 
 type View = 'guide' | 'list';
 
@@ -76,6 +106,8 @@ export function IptvLiveTv({
   const { store, groups } = live;
   const now = useNow();
   const sideBySide = useMediaQuery(SIDE_BY_SIDE);
+  // The groups stay down the side where there is room, as on the Apple TV app.
+  const railed = useMediaQuery(WIDE);
   React.useEffect(() => void refreshIptvIfStale(), []);
 
   const [requested, setRequested] = React.useState(lastGroup);
@@ -194,26 +226,26 @@ export function IptvLiveTv({
     return () => window.clearTimeout(timer);
   }, [channels, active]);
 
-  // Multi-View is the Android app's own screen, given the group on show.
-  const multiView =
-    appBridge()?.platform === 'android'
-      ? () => {
-          const list = channels.filter((c) => extrasOf(c)?.url);
-          if (!list.length) return;
-          closePlayback();
-          setDrawer(false);
-          const first = Math.max(0, list.findIndex((c) => c.Id === shown?.Id));
-          appBridge()?.send({
-            type: 'multiview',
-            channels: list.map((c) => ({
-              name: c.Name ?? '',
-              number: c.ChannelNumber ?? null,
-              url: extrasOf(c)!.url,
-            })),
-            slots: [first, -1, -1, -1],
-          } as never);
-        }
-      : undefined;
+  // Multi-View, here and from the player, picks from the group on show.
+  const lineup = React.useMemo(
+    () =>
+      channels.flatMap((c) => {
+        const url = extrasOf(c)?.url;
+        return url ? [{ name: c.Name ?? '', number: c.ChannelNumber ?? null, url }] : [];
+      }),
+    [channels]
+  );
+  React.useEffect(() => setMultiViewLineup(lineup), [lineup]);
+  const multiView = hasMultiView()
+    ? () => {
+        setDrawer(false);
+        const url = shown && extrasOf(shown)?.url;
+        openMultiView({
+          playing: url ? { url, name: shown?.Name ?? '' } : undefined,
+          channels: lineup,
+        });
+      }
+    : undefined;
   const shownProgrammes = shown ? schedules.get(shown.Id!) : undefined;
 
   const watch = (channel: BaseItemDto) => {
@@ -379,6 +411,95 @@ export function IptvLiveTv({
     </>
   );
 
+  // On the rail: the pinned groups, Multi-View, then the playlists' own.
+  const pinned = groupSizes.filter((g) => g.id in PINNED);
+  const railEntries: RailEntry[] = [
+    ...pinned.map((g) => ({
+      id: g.id,
+      name: g.name,
+      icon: PINNED[g.id],
+      onPress: () => chooseGroup(g.id),
+    })),
+    ...(multiView
+      ? [{ id: 'multiview', name: t`Multi-View`, icon: <BiWindows />, onPress: multiView }]
+      : []),
+    ...groupSizes
+      .filter((g) => !(g.id in PINNED))
+      .map((g) => ({
+        id: g.id,
+        name: g.name,
+        count: g.count,
+        onPress: () => chooseGroup(g.id),
+      })),
+  ];
+  const railActions = (
+    <>
+      <RailAction
+        icon={guide ? <BiListUl /> : <BiGridAlt />}
+        label={guide ? <Trans>List</Trans> : <Trans>Guide</Trans>}
+        onPress={() => chooseView(guide ? 'list' : 'guide')}
+      />
+      <RailAction
+        data-ui="iptv-refresh"
+        icon={<BiRefresh />}
+        busy={store.busy || store.epgBusy}
+        label={<Trans>Refresh</Trans>}
+        onPress={() => void refreshPlaylists().then(() => store.refreshEpg())}
+      />
+      <RailAction
+        data-ui="iptv-manage"
+        icon={<BiCog />}
+        label={<Trans>IPTV playlists</Trans>}
+        onPress={onManage}
+      />
+      {onServer && (
+        <RailAction icon={<BiServer />} label={<Trans>Server TV</Trans>} onPress={onServer} />
+      )}
+    </>
+  );
+  const rail = railed && (
+    <GroupRail
+      className="w-52 flex-none xl:w-60"
+      entries={railEntries}
+      selected={group}
+      actions={railActions}
+      onRight={focusChannels}
+    />
+  );
+  // Left from the guide's start: into the rail where it shows, else the drawer.
+  const toGroups = () => {
+    const target = find('[data-ui=live-rail] [aria-current=true]');
+    if (target) focusOn(target);
+    else setDrawer(true);
+  };
+  // The page beside the rail, or the whole page without one.
+  const framed = (shape: View, node: React.ReactNode, extra?: string) =>
+    railed ? (
+      <div
+        ref={root}
+        data-ui="live-tv"
+        data-source="iptv"
+        data-view={shape}
+        className={cn(PAGE, 'flex-row gap-4')}
+        onKeyDown={onDigit}
+      >
+        {rail}
+        <div className={cn('flex min-w-0 flex-1 flex-col', extra)}>{node}</div>
+      </div>
+    ) : (
+      <div
+        ref={root}
+        data-ui="live-tv"
+        data-source="iptv"
+        data-view={shape}
+        className={cn(PAGE, extra)}
+        onKeyDown={onDigit}
+      >
+        {node}
+        {drawerShown}
+      </div>
+    );
+
   const numberShown = numbers.typed && (
     <NumberEntry typed={numbers.typed} className="fixed z-50" />
   );
@@ -440,15 +561,9 @@ export function IptvLiveTv({
         className={sideBySide ? 'h-full w-auto flex-none' : 'w-full flex-none'}
       />
     );
-    return (
-      <div
-        ref={root}
-        data-ui="live-tv"
-        data-source="iptv"
-        data-view="guide"
-        className={cn(PAGE, 'gap-3')}
-        onKeyDown={onDigit}
-      >
+    return framed(
+      'guide',
+      <>
         {numberShown}
         {!sideBySide && preview}
         <div
@@ -487,29 +602,23 @@ export function IptvLiveTv({
               reminded={reminded}
               menu={false}
               hideScores={sports.hideScores}
-              corner={groupButton}
+              corner={railed ? undefined : groupButton}
               earliest={Math.max(now, dayStart)}
-              onLeaveStart={() => setDrawer(true)}
+              onLeaveStart={toGroups}
             />
           </div>
         )}
-        {drawerShown}
-      </div>
+      </>,
+      'gap-3'
     );
   }
 
   const current = shownProgrammes ? airingAt(shownProgrammes, now) : undefined;
-  return (
-    <div
-      ref={root}
-      data-ui="live-tv"
-      data-source="iptv"
-      data-view="list"
-      className={PAGE}
-      onKeyDown={onDigit}
-    >
+  return framed(
+    'list',
+    <>
       {numberShown}
-      <div className="flex flex-none items-center">{groupButton}</div>
+      {!railed && <div className="flex flex-none items-center">{groupButton}</div>}
       {!sideBySide && docked && (
         <Preview playing onPress={expandPlayback} className="flex-none" />
       )}
@@ -564,7 +673,7 @@ export function IptvLiveTv({
           </aside>
         )}
       </div>
-      {drawerShown}
-    </div>
+    </>,
+    'gap-4'
   );
 }

@@ -1,3 +1,5 @@
+import { t } from '@lingui/core/macro';
+import { Trans } from '@lingui/react/macro';
 import React from 'react';
 import {
   BiHeart,
@@ -17,6 +19,7 @@ import { toast } from 'sonner';
 import { PageBody, PageHeader } from '@/components/shell/page';
 import { playIptv } from '@/features/live-tv/iptv-live';
 import {
+  EPG_REFRESH_CHOICES,
   logoSrc,
   useIptvStore,
   type IptvChannel,
@@ -275,6 +278,14 @@ export function IptvPanel({
         </form>
       )}
 
+      {store.playlists.some((p) => p.epgUrl) && (
+        <GuideRefresh
+          hours={store.epgRefreshHours}
+          fetchedAt={store.epgFetchedAt}
+          onChange={store.setEpgRefreshHours}
+        />
+      )}
+
       {store.channels.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03] px-6 py-16 text-center">
           <BiTv className="mb-3 text-4xl text-[--brand]" />
@@ -433,5 +444,64 @@ export function IptvPanel({
         </div>
       )}
     </PageBody>
+  );
+}
+
+/** How often the guide is fetched again on its own, and when it last was. */
+function GuideRefresh({
+  hours,
+  fetchedAt,
+  onChange,
+}: {
+  hours: number;
+  fetchedAt: number;
+  onChange(hours: number): void;
+}) {
+  const label = (choice: number) =>
+    choice === 0
+      ? t`Off`
+      : choice === 24
+        ? t`Every day`
+        : t`Every ${choice} hours`;
+  const when = fetchedAt
+    ? new Date(fetchedAt).toLocaleString(undefined, {
+        weekday: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    : null;
+  return (
+    <section
+      data-ui="iptv-guide-refresh"
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3"
+    >
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold">
+          <Trans>Refresh the guide</Trans>
+        </p>
+        <p className="text-xs text-[--muted]">
+          {when ? (
+            <Trans>Last refreshed {when}</Trans>
+          ) : (
+            <Trans>Not loaded yet</Trans>
+          )}
+        </p>
+      </div>
+      <div role="radiogroup" aria-label={t`Refresh the guide`} className="flex flex-wrap gap-2">
+        {EPG_REFRESH_CHOICES.map((choice) => (
+          <Button
+            key={choice}
+            size="sm"
+            rounded
+            role="radio"
+            aria-checked={hours === choice}
+            intent={hours === choice ? 'white' : 'gray-subtle'}
+            onClick={() => onChange(choice)}
+          >
+            {label(choice)}
+          </Button>
+        ))}
+      </div>
+    </section>
   );
 }

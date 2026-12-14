@@ -38,6 +38,7 @@ import { PlayerControls } from '@/features/player/controls';
 import { Cover } from '@/features/player/cover';
 import { PlayerFailure } from '@/features/player/failure';
 import { MiniPlayer } from '@/features/player/mini-player';
+import { hasMultiView, openMultiView } from '@/features/live-tv/multi-view';
 import {
   pageEngines,
   PlayerSurface,
@@ -383,9 +384,19 @@ interface LinkPlayerProps {
   live?: boolean;
 }
 
+/** How long a link waits for the server's playback settings before playing without them. */
+const PREFS_WAIT_MS = 2_000;
+
 function LinkPlayer(props: LinkPlayerProps) {
   const prefs = usePlaybackPrefs();
-  if (prefs.isLoading) return <Waiting name={props.name} view={props.view} />;
+  // A server that doesn't answer keeps no link, as an IPTV channel, from
+  // playing: its settings get a moment, then the defaults play.
+  const [patient, setPatient] = React.useState(true);
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => setPatient(false), PREFS_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (prefs.isLoading && patient) return <Waiting name={props.name} view={props.view} />;
   return <PlayedLink {...props} prefs={prefs.prefs} />;
 }
 
@@ -467,6 +478,11 @@ function PlayedLink({
               player={controls}
               onBack={view.back}
               onMinimise={view.minimise}
+              onMultiView={
+                live && hasMultiView()
+                  ? () => openMultiView({ playing: { url, name }, close: view.stop })
+                  : undefined
+              }
             />
           )
         }

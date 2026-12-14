@@ -49,6 +49,8 @@ interface IptvState {
   epg: Epg;
   /** When the guide was last fetched, epoch millis; 0 for never. */
   epgFetchedAt: number;
+  /** How often the guide is fetched again on its own, in hours; 0 for only by hand. */
+  epgRefreshHours: number;
   busy: boolean;
   epgBusy: boolean;
   error: string | null;
@@ -58,6 +60,7 @@ interface IptvState {
 
 const PLAYLISTS_KEY = 'onda-iptv-playlists-v1';
 const FAVS_KEY = 'onda-iptv-favs-v1';
+const EPG_REFRESH_KEY = 'onda-iptv-epg-refresh-v1';
 /** Where channels and the guide were kept before IndexedDB, which a big playlist overflowed. */
 const LEGACY_CHANNELS_KEY = 'onda-iptv-channels-v1';
 const LEGACY_EPG_KEY = 'onda-iptv-epg-v1';
@@ -65,8 +68,14 @@ const LEGACY_EPG_KEY = 'onda-iptv-epg-v1';
 const DAY_MS = 86_400_000;
 /** The guide keeps the day before today, for what just aired, and this many ahead. */
 const EPG_DAYS_AHEAD = 4;
-/** A guide older than this is fetched again when Live TV opens. */
-const EPG_STALE_MS = 12 * 3_600_000;
+/** The choices for fetching the guide again on its own, in hours; 0 is never. */
+export const EPG_REFRESH_CHOICES = [0, 6, 12, 24] as const;
+const EPG_REFRESH_DEFAULT = 12;
+const HOUR_MS = 3_600_000;
+/** How often the app looks whether the guide is due, while it runs. */
+const EPG_CHECK_MS = 15 * 60_000;
+/** A guide that failed waits this long before it is tried again on its own. */
+const EPG_RETRY_MS = HOUR_MS;
 const DESCRIPTION_MAX = 320;
 
 function readJson<T>(key: string, fallback: T): T {
@@ -101,6 +110,7 @@ const state = createLive<IptvState>({
   favs: readJson<string[]>(FAVS_KEY, []),
   epg: {},
   epgFetchedAt: 0,
+  epgRefreshHours: readJson<number>(EPG_REFRESH_KEY, EPG_REFRESH_DEFAULT),
   busy: false,
   epgBusy: false,
   error: null,
@@ -141,7 +151,36 @@ export function loadIptv(): Promise<void> {
       // Blocked site data: nothing was kept there either.
     }
     update({ loaded: true, channels, epg: trimEpg(epg), epgFetchedAt });
+    scheduleEpgRefresh();
   })());
+}
+
+let epgTimer: number | undefined;
+let epgTriedAt = 0;
+
+/** Looks every so often, and as the app comes back, whether the guide is due. */
+function scheduleEpgRefresh() {
+  if (typeof window === 'undefined') return;
+  window.clearInterval(epgTimer);
+  epgTimer = undefined;
+  if (!state.get().epgRefreshHours) return;
+  epgTimer = window.setInterval(() => void refreshEpgIfStale(), EPG_CHECK_MS);
+}
+
+if (typeof document !== 'undefined') {
+  // Timers sleep with the app; coming back is when a guide falls due.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.get().loaded)
+      void refreshEpgIfStale();
+  });
+}
+
+/** How often the guide is fetched again on its own, in hours; 0 for only by hand. */
+export function setEpgRefreshHours(hours: number): void {
+  writeJson(EPG_REFRESH_KEY, hours);
+  update({ epgRefreshHours: hours });
+  scheduleEpgRefresh();
+  void refreshEpgIfStale();
 }
 
 async function saveChannels(channels: IptvChannel[]) {
@@ -567,12 +606,19 @@ export async function fillShortEpg(channelIds: readonly string[]): Promise<void>
   if (Object.keys(added).length) update({ epg: { ...state.get().epg, ...added } });
 }
 
-/** The guide again when it is older than half a day. */
+/**
+ * The guide again when it is older than the refresh setting asks, or when
+ * there is none; a failed fetch waits a while before it is tried again.
+ */
 export async function refreshEpgIfStale(): Promise<void> {
   await loadIptv();
-  const { epgFetchedAt, playlists } = state.get();
-  if (playlists.some((p) => p.epgUrl) && Date.now() - epgFetchedAt > EPG_STALE_MS)
-    await refreshEpg();
+  const { epgFetchedAt, epgRefreshHours, playlists } = state.get();
+  if (!playlists.some((p) => p.epgUrl)) return;
+  const age = Date.now() - epgFetchedAt;
+  const due = !epgFetchedAt || (epgRefreshHours > 0 && age > epgRefreshHours * HOUR_MS);
+  if (!due || Date.now() - epgTriedAt < EPG_RETRY_MS) return;
+  epgTriedAt = Date.now();
+  await refreshEpg();
 }
 
 function setChannels(playlists: IptvPlaylist[], channels: IptvChannel[]) {
@@ -781,6 +827,7 @@ export function useIptvStore() {
     removePlaylist,
     toggleFav: toggleIptvFavourite,
     refreshEpg,
+    setEpgRefreshHours,
     currentProgramme,
   };
 }
