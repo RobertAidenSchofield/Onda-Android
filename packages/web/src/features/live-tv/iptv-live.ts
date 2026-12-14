@@ -171,6 +171,17 @@ export function useIptvLive(fixtures: SportsFixture[]) {
     ];
   }, [channels, favs, recent, items, matchChannels]);
 
+  // Each group's channel ids, so a group is read without going through every channel.
+  const byGroup = React.useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const ch of channels) {
+      const ids = map.get(ch.group);
+      if (ids) ids.push(ch.id);
+      else map.set(ch.group, [ch.id]);
+    }
+    return map;
+  }, [channels]);
+
   const channelsOf = React.useCallback(
     (group: string): BaseItemDto[] => {
       const pick = (ids: string[]) =>
@@ -178,14 +189,25 @@ export function useIptvLive(fixtures: SportsFixture[]) {
       if (group === MATCHES) return pick(matchChannels);
       if (group === FAVOURITES) return pick(favs);
       if (group === RECENT) return pick(recent);
-      if (group.startsWith('group:')) {
-        const name = group.slice('group:'.length);
-        return pick(channels.filter((ch) => ch.group === name).map((ch) => ch.id));
-      }
+      if (group.startsWith('group:'))
+        return pick(byGroup.get(group.slice('group:'.length)) ?? []);
       return [...items.values()];
     },
-    [items, channels, favs, recent, matchChannels]
+    [items, byGroup, favs, recent, matchChannels]
   );
+
+  /** How many channels each group holds, by group id. */
+  const groupSizes = React.useMemo(() => {
+    const sizes = new Map<string, number>();
+    for (const g of groups)
+      sizes.set(
+        g.id,
+        g.id.startsWith('group:')
+          ? (byGroup.get(g.id.slice('group:'.length))?.length ?? 0)
+          : channelsOf(g.id).length
+      );
+    return sizes;
+  }, [groups, byGroup, channelsOf]);
 
   /** Programmes overlapping `from`..`to`, epoch millis, by channel id. */
   const schedulesFor = React.useCallback(
@@ -233,6 +255,7 @@ export function useIptvLive(fixtures: SportsFixture[]) {
     store,
     channelsFor,
     groups,
+    groupSizes,
     channelsOf,
     schedulesFor,
     range,

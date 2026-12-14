@@ -20,6 +20,7 @@ import { useSession } from '@/lib/jellyfin/session';
 import type { BaseItemDto } from '@/lib/jellyfin/types';
 import { airTime } from '@/lib/format';
 import { storage } from '@/lib/storage';
+import { useLatest } from '@/hooks/use-latest';
 import { expandPlayback, usePlayback } from '@/lib/playback/session';
 import { focusOn, isTextField, useAction } from '@/lib/input';
 import {
@@ -77,6 +78,9 @@ const PINNED: Record<string, React.ReactNode> = {
   [ALL]: <BiGridAlt />,
 };
 
+/** Multi-View's place on the rail, among the groups. */
+const MULTI_VIEW = 'multiview';
+
 type View = 'guide' | 'list';
 
 /**
@@ -121,10 +125,11 @@ export function IptvLiveTv({
     setPlacedFor(null);
     setDrawer(false);
   };
-  const channels = React.useMemo(() => live.channelsOf(group), [live, group]);
+  const { channelsOf } = live;
+  const channels = React.useMemo(() => channelsOf(group), [channelsOf, group]);
   const groupSizes = React.useMemo(
-    () => groups.map((g) => ({ ...g, count: live.channelsOf(g.id).length })),
-    [groups, live]
+    () => groups.map((g) => ({ ...g, count: live.groupSizes.get(g.id) ?? 0 })),
+    [groups, live.groupSizes]
   );
   const groupName = groups.find((g) => g.id === group)?.name ?? '';
 
@@ -231,7 +236,9 @@ export function IptvLiveTv({
     () =>
       channels.flatMap((c) => {
         const url = extrasOf(c)?.url;
-        return url ? [{ name: c.Name ?? '', number: c.ChannelNumber ?? null, url }] : [];
+        return url
+          ? [{ name: c.Name ?? '', number: c.ChannelNumber ?? null, url, id: c.Id }]
+          : [];
       }),
     [channels]
   );
@@ -412,26 +419,28 @@ export function IptvLiveTv({
   );
 
   // On the rail: the pinned groups, Multi-View, then the playlists' own.
-  const pinned = groupSizes.filter((g) => g.id in PINNED);
-  const railEntries: RailEntry[] = [
-    ...pinned.map((g) => ({
-      id: g.id,
-      name: g.name,
-      icon: PINNED[g.id],
-      onPress: () => chooseGroup(g.id),
-    })),
-    ...(multiView
-      ? [{ id: 'multiview', name: t`Multi-View`, icon: <BiWindows />, onPress: multiView }]
-      : []),
-    ...groupSizes
-      .filter((g) => !(g.id in PINNED))
-      .map((g) => ({
-        id: g.id,
-        name: g.name,
-        count: g.count,
-        onPress: () => chooseGroup(g.id),
-      })),
-  ];
+  const hasMulti = !!multiView;
+  const railEntries = React.useMemo(
+    (): RailEntry[] => [
+      ...groupSizes
+        .filter((g) => g.id in PINNED)
+        .map((g) => ({ id: g.id, name: g.name, icon: PINNED[g.id] })),
+      ...(hasMulti
+        ? [{ id: MULTI_VIEW, name: t`Multi-View`, icon: <BiWindows /> }]
+        : []),
+      ...groupSizes
+        .filter((g) => !(g.id in PINNED))
+        .map((g) => ({ id: g.id, name: g.name, count: g.count })),
+    ],
+    [groupSizes, hasMulti]
+  );
+  const chooseLatest = useLatest((id: string) =>
+    id === MULTI_VIEW ? multiView?.() : chooseGroup(id)
+  );
+  const chooseRail = React.useCallback(
+    (id: string) => chooseLatest.current(id),
+    [chooseLatest]
+  );
   const railActions = (
     <>
       <RailAction
@@ -462,6 +471,7 @@ export function IptvLiveTv({
       className="w-52 flex-none xl:w-60"
       entries={railEntries}
       selected={group}
+      onChoose={chooseRail}
       actions={railActions}
       onRight={focusChannels}
     />

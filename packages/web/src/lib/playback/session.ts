@@ -170,6 +170,16 @@ export function zapTo(next: Playback): void {
   playOn(next);
 }
 
+/** A live link the player changes channel to, in place of the one playing. */
+export function zapToLink(next: LinkPlayback): void {
+  zapping = !!current?.docked && onPlayerPage();
+  if (onPlayerPage())
+    navigate(to.link(next.link, { name: next.name, live: next.live }), {
+      replace: true,
+    });
+  else set({ ...next, mini: true, docked: current?.docked });
+}
+
 /** A title the player moves on to: its page shows it, or the mini player plays it on. */
 export function playOn(next: Playback): void {
   if (onPlayerPage())

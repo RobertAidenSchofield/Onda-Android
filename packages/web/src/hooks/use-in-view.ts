@@ -72,15 +72,21 @@ const pools = new Map<Element | null, Map<string, Pool>>();
  * animation, as each key's glide and focus scale are.
  */
 const measured = new Set<Pool>();
-const due = new Set<Pool>();
+/** Pools to measure, each with the scrollers whose targets moved, or null for all of them. */
+const due = new Map<Pool, Set<Element> | null>();
 let queued = false;
 /** Counts changes that can move targets other than scrolls. */
 let layout = 0;
 /** How far out of sight a target stays unread, as page scrolls only move it. */
 const FAR_SCREENS = 2;
 
-function measureSoon(pools: Iterable<Pool> = measured) {
-  for (const pool of pools) due.add(pool);
+function measureSoon(pools: Iterable<Pool> = measured, within?: Element) {
+  for (const pool of pools) {
+    const scopes = due.get(pool);
+    if (!within) due.set(pool, null);
+    else if (scopes) scopes.add(within);
+    else if (scopes === undefined) due.set(pool, new Set([within]));
+  }
   if (queued) return;
   queued = true;
   // After the frame, when layout is clean.
@@ -93,20 +99,30 @@ function measureSoon(pools: Iterable<Pool> = measured) {
         y: scrollY,
         box: new DOMRect(0, 0, innerWidth, innerHeight),
       };
-      for (const pool of due)
-        if (measured.has(pool)) measure(pool, screen, changes);
+      for (const [pool, scopes] of due)
+        if (measured.has(pool)) measure(pool, screen, changes, scopes);
       due.clear();
       for (const [onEntry, entry] of changes) onEntry(entry);
     })
   );
 }
 
-/** A row's scroll changes only what is measured against that row or the screen. */
+/**
+ * A row's scroll changes only what is measured against that row, and of what
+ * is measured against the screen, only what the row holds: a guide scrolling
+ * moves none of a kept page's cards.
+ */
 function onScroll(e: Event) {
-  const scroller = e.target instanceof Element ? e.target : null;
-  measureSoon(
-    [...measured].filter((p) => p.root === scroller || p.root === null)
+  const scroller =
+    e.target instanceof Element && e.target !== document.documentElement
+      ? e.target
+      : null;
+  const own = [...measured].filter(
+    (p) => p.root !== null && p.root === scroller
   );
+  if (own.length) measureSoon(own);
+  const screen = [...measured].filter((p) => p.root === null);
+  measureSoon(screen, scroller ?? undefined);
 }
 
 let listening = false;
@@ -165,7 +181,12 @@ interface Screen {
 }
 
 /** Collects what changed, so every box is read before callbacks write to the page. */
-function measure(pool: Pool, screen: Screen, changes: Change[]) {
+function measure(
+  pool: Pool,
+  screen: Screen,
+  changes: Change[],
+  scopes: Set<Element> | null = null
+) {
   const { root } = pool;
   const bounds = rootBounds(root, pool.rootMargin, screen.box);
   const x = root ? root.scrollLeft : 0;
@@ -177,6 +198,7 @@ function measure(pool: Pool, screen: Screen, changes: Change[]) {
   // Kept boxes move with scrolls only, so a glide under way is taken out.
   const glide = glideShift(root ?? document.documentElement);
   for (const [el, onEntry] of pool.watches) {
+    if (scopes && ![...scopes].some((scope) => scope.contains(el))) continue;
     const last = pool.boxes.get(el);
     if (bounds && last?.layout === layout && !pool.seen.get(el)) {
       const dx = x - last.x;
@@ -271,7 +293,8 @@ export function watch(
   if (observer) observer.observe(el);
   else {
     listen();
-    measureSoon([pool]);
+    // Only the newcomer: the rest were measured already.
+    measureSoon([pool], el);
   }
   return () => {
     if (watches.get(el) !== onEntry) return;

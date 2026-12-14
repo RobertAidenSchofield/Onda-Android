@@ -594,9 +594,10 @@ export const settings = {
       (value) => (value.length ? JSON.stringify(value) : undefined)
     ),
     /** What the navigation bars and glass panels sit on. */
+    // A TV box's graphics redraw a blur behind the navigation on every move.
     glassSurface: device<GlassSurface>(
       'aiostreams-web-theme-glass-surface',
-      'frosted',
+      () => (onTv() ? 'solid' : 'frosted'),
       GLASS_SURFACES,
       [
         'aiostreams-web-interface-bar-background',

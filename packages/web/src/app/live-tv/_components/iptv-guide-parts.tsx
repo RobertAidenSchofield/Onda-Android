@@ -58,7 +58,7 @@ export function NowPanel({
     <section
       data-ui="now-panel"
       className={cn(
-        'flex min-h-0 min-w-0 flex-col gap-1.5 overflow-hidden rounded-2xl bg-white/[0.06] px-5 py-4 ring-1 ring-white/10 backdrop-blur',
+        'flex min-h-0 min-w-0 flex-col gap-1.5 overflow-hidden rounded-2xl bg-white/[0.06] px-5 py-4 ring-1 ring-white/10',
         className
       )}
     >
@@ -234,8 +234,55 @@ export interface RailEntry {
   /** Trails the name, as on the Apple TV app's rail. */
   icon?: React.ReactNode;
   count?: number;
-  onPress(): void;
 }
+
+/** The rail's groups, drawn again only when they or the group shown change: a provider can have hundreds. */
+const RailItems = React.memo(function RailItems({
+  entries,
+  selected,
+  onChoose,
+}: {
+  entries: RailEntry[];
+  selected: string;
+  onChoose(id: string): void;
+}) {
+  return (
+    <>
+      {entries.map((entry) => {
+        const current = entry.id === selected;
+        return (
+          <button
+            key={entry.id}
+            type="button"
+            role="listitem"
+            data-ui="live-rail-item"
+            data-id={entry.id}
+            aria-current={current}
+            className={cn(
+              'flex min-h-11 flex-none items-center gap-3 rounded-[14px] border px-3.5 text-start text-[15px] outline-none transition-[background-color,transform] duration-150',
+              current
+                ? 'border-white/[0.22] bg-white/[0.16] font-semibold text-white'
+                : 'border-transparent font-medium text-white/80',
+              'hover:bg-white/[0.1] focus-visible:scale-[1.03] focus-visible:border-white/60 focus-visible:bg-white/95 focus-visible:font-semibold focus-visible:text-black'
+            )}
+            onClick={() => onChoose(entry.id)}
+          >
+            <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+            {entry.icon ? (
+              <span className="flex-none text-lg">{entry.icon}</span>
+            ) : (
+              entry.count !== undefined && (
+                <span className="flex-none text-xs tabular-nums opacity-60">
+                  {entry.count}
+                </span>
+              )
+            )}
+          </button>
+        );
+      })}
+    </>
+  );
+});
 
 /**
  * The groups down the guide's left side, as the Apple TV app keeps them: the
@@ -245,12 +292,15 @@ export interface RailEntry {
 export function GroupRail({
   entries,
   selected,
+  onChoose,
   actions,
   onRight,
   className,
 }: {
   entries: RailEntry[];
   selected: string;
+  /** OK on an entry, by its id; the same function each draw keeps the groups from drawing again. */
+  onChoose(id: string): void;
   /** The buttons under the groups: the list view, the playlists, refresh. */
   actions: React.ReactNode;
   /** Right, from anywhere in the rail: back into the channels. */
@@ -276,7 +326,7 @@ export function GroupRail({
       data-ui="live-rail"
       aria-label={t`Groups`}
       className={cn(
-        'flex min-h-0 flex-col gap-2 rounded-[22px] border border-white/[0.12] bg-white/[0.06] p-2 backdrop-blur-xl',
+        'flex min-h-0 flex-col gap-2 rounded-[22px] border border-white/[0.12] bg-white/[0.06] p-2',
         className
       )}
     >
@@ -286,38 +336,7 @@ export function GroupRail({
         data-nav-enter="[aria-current=true]"
         className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto [scrollbar-width:none]"
       >
-        {entries.map((entry) => {
-          const current = entry.id === selected;
-          return (
-            <button
-              key={entry.id}
-              type="button"
-              role="listitem"
-              data-ui="live-rail-item"
-              data-id={entry.id}
-              aria-current={current}
-              className={cn(
-                'flex min-h-11 flex-none items-center gap-3 rounded-[14px] border px-3.5 text-start text-[15px] outline-none transition-[background-color,transform] duration-150',
-                current
-                  ? 'border-white/[0.22] bg-white/[0.16] font-semibold text-white'
-                  : 'border-transparent font-medium text-white/80',
-                'hover:bg-white/[0.1] focus-visible:scale-[1.03] focus-visible:border-white/60 focus-visible:bg-white/95 focus-visible:font-semibold focus-visible:text-black'
-              )}
-              onClick={entry.onPress}
-            >
-              <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-              {entry.icon ? (
-                <span className="flex-none text-lg">{entry.icon}</span>
-              ) : (
-                entry.count !== undefined && (
-                  <span className="flex-none text-xs tabular-nums opacity-60">
-                    {entry.count}
-                  </span>
-                )
-              )}
-            </button>
-          );
-        })}
+        <RailItems entries={entries} selected={selected} onChoose={onChoose} />
       </div>
       <div
         data-ui="live-rail-actions"

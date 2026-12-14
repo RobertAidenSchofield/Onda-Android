@@ -2,6 +2,8 @@ package io.github.viren070.aiostreams
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -28,8 +30,27 @@ class PlayerWindow(private val activity: Activity) {
         fullscreen = on
     }
 
+    private val handler = Handler(Looper.getMainLooper())
+    private val release = Runnable {
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    /**
+     * Lets go only once playback has stayed stopped for a while. A live channel
+     * reconnecting, a channel change or a switch of engine stops the player for a
+     * moment, and dropping the flag then starts the screensaver at once when the
+     * remote was last touched longer ago than the screen timeout.
+     */
     fun keepAwake(on: Boolean) {
-        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-        if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+        handler.removeCallbacks(release)
+        if (on) {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            handler.postDelayed(release, RELEASE_AFTER_MS)
+        }
+    }
+
+    private companion object {
+        const val RELEASE_AFTER_MS = 30_000L
     }
 }

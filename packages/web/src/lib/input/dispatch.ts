@@ -165,23 +165,48 @@ export function holdable(input: string): boolean {
  */
 export function pressAndHold(
   input: string,
-  press: () => void
-): (drop?: boolean) => void {
+  press: () => void,
+  { waitForRepeat = false }: { waitForRepeat?: boolean } = {}
+): Release {
   let took: Outcome = false;
-  const timer = setTimeout(() => {
+  let due = false;
+  let repeated = false;
+  let held = false;
+  // Down long enough, and where it must, seen repeating: either can come first.
+  const hold = () => {
+    if (held || !due || (waitForRepeat && !repeated)) return;
+    held = true;
     took = dispatch(`Hold+${input}`);
+  };
+  const timer = setTimeout(() => {
+    due = true;
+    hold();
   }, HOLD_MS);
-  return (drop) => {
+  const release: Release = (drop) => {
     clearTimeout(timer);
     if (typeof took === 'function') took();
     else if (!took && !drop) press();
   };
+  release.repeated = () => {
+    repeated = true;
+    hold();
+  };
+  return release;
 }
+
+type Release = ((drop?: boolean) => void) & { repeated?(): void };
+
+/**
+ * Android sends a held key's repeats from the moment it is held, so a hold
+ * waits for one. A timer alone fires on a slow device whose page was too busy
+ * to see the key come up, and a short press opens a menu.
+ */
+const holdNeedsRepeat = /Android/.test(navigator.userAgent);
 
 let holding: {
   key: string;
   at: number;
-  release: (drop?: boolean) => void;
+  release: Release;
 } | null = null;
 
 /** A held key's next press within this long is a repeat. */
@@ -204,6 +229,7 @@ function takesHold(e: KeyboardEvent, input: string): boolean {
     if (e.repeat || e.timeStamp - holding.at < REPEAT_GAP_MS) {
       holding.at = e.timeStamp;
       swallow(e);
+      holding.release.repeated?.();
       return true;
     }
     // Its release never came.
@@ -217,7 +243,9 @@ function takesHold(e: KeyboardEvent, input: string): boolean {
   holding = {
     key: e.key,
     at: e.timeStamp,
-    release: pressAndHold(input, () => replay(input, e.key)),
+    release: pressAndHold(input, () => replay(input, e.key), {
+      waitForRepeat: holdNeedsRepeat,
+    }),
   };
   return true;
 }

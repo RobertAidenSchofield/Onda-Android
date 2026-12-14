@@ -6,6 +6,8 @@ export interface MultiViewChannel {
   name: string;
   number: string | null;
   url: string;
+  /** The guide's id for it, which the recent channels keep. */
+  id?: string;
 }
 
 /**
@@ -17,6 +19,9 @@ let lineup: MultiViewChannel[] = [];
 export const setMultiViewLineup = (channels: MultiViewChannel[]) => {
   lineup = channels;
 };
+
+/** The guide's group as last shown, which the player changes channel through. */
+export const multiViewLineup = (): readonly MultiViewChannel[] => lineup;
 
 /** Multi-View is the Android app's own screen; elsewhere there is none. */
 export const hasMultiView = () => appBridge()?.platform === 'android';
@@ -45,6 +50,7 @@ export function openMultiView({
       : channels;
   if (first < 0) first = 0;
   close();
-  bridge.send({ type: 'multiview', channels: list, slots: [first, -1, -1, -1] } as never);
+  const sent = list.map(({ name, number, url }) => ({ name, number, url }));
+  bridge.send({ type: 'multiview', channels: sent, slots: [first, -1, -1, -1] } as never);
   return true;
 }

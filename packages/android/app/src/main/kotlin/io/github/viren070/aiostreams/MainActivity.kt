@@ -214,6 +214,7 @@ class MainActivity : ComponentActivity() {
         player.session.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) = onPlayerChanged()
         })
+        player.onPlaying = { onPlayerChanged() }
         PlaybackService.player = player.session
         PlaybackService.expectedDrop = frameRates::relinking
         // Connecting starts the service, which takes over the notification once playback starts.
@@ -498,7 +499,8 @@ class MainActivity : ComponentActivity() {
 
     private fun onPlayerChanged() {
         val session = player.session
-        val playing = session.playWhenReady && session.playbackState != Player.STATE_IDLE
+        // A live channel or a link plays with no item for the session, which reads as stopped.
+        val playing = (session.playWhenReady && session.playbackState != Player.STATE_IDLE) || player.playing
         screen.keepAwake(playing)
         focus.update(playing)
         pip.update(playing && session.item?.pip == true, session.videoSize)

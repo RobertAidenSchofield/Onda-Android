@@ -3,7 +3,7 @@ import React from 'react';
 import { BiBell } from 'react-icons/bi';
 import { cn } from '@aiostreams/ui/core/styling';
 import { useSession } from '@/lib/jellyfin/session';
-import { airTime, clockTime } from '@/lib/format';
+import { airTime, clockTime, dateFormat } from '@/lib/format';
 import { dayName } from './day-picker';
 import { move, runAction } from '@/lib/input';
 import {
@@ -36,6 +36,8 @@ const HALF_HOUR = 30 * MINUTE;
 const CHUNK_PX = 600;
 /** Room kept between the active programme and the edges as keys move it. */
 const EDGE_PX = 80;
+/** How much of a programme at the right edge has to show before the guide scrolls to it. */
+const READABLE_PX = 280;
 const EDGE_ROWS = 2;
 /** A programme this wide shows its times under its title, as on the Apple TV app. */
 const TIMED_WIDTH = CHANNEL_COLUMN * 0.55;
@@ -161,12 +163,16 @@ export function Guide({
   const [keys, setFocus] = useKeyFocus(placed, onFocus);
   const focus = { row: Math.min(keys.row, channels.length - 1), at: keys.at };
 
+  // Titles of the programmes the left edge cuts, moved into sight; again after each draw.
+  const stuck = React.useRef(new Set<HTMLElement>());
+  React.useLayoutEffect(() => {
+    if (scroller.current) stickTitles(scroller.current, stuck.current);
+  });
   React.useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const measure = () => {
-      // eslint-disable-next-line lingui/no-unlocalized-strings -- a CSS variable
-      el.style.setProperty('--guide-scroll', `${el.scrollLeft}px`);
+      stickTitles(el, stuck.current);
       setView((last) =>
         last.top === el.scrollTop &&
         last.left === el.scrollLeft &&
@@ -233,7 +239,16 @@ export function Guide({
     const from = xOf(focusSpan.current.start, dayStart);
     const to = xOf(focusSpan.current.end, dayStart);
     const shown = el.clientWidth - CHANNEL_COLUMN;
-    if (to < el.scrollLeft + EDGE_PX || from > el.scrollLeft + shown - EDGE_PX)
+    // A programme starting near the right edge shows enough of itself to read.
+    const cut =
+      from > el.scrollLeft &&
+      to > el.scrollLeft + shown &&
+      el.scrollLeft + shown - from < Math.min(to - from, READABLE_PX);
+    if (
+      cut ||
+      to < el.scrollLeft + EDGE_PX ||
+      from > el.scrollLeft + shown - EDGE_PX
+    )
       el.scrollLeft = Math.max(0, from - EDGE_PX);
   }, [focus.row, focus.at, dayStart]);
 
@@ -242,7 +257,8 @@ export function Guide({
   const step = (sign: number) => {
     if (sign < 0 && onLeaveStart) {
       const from = Math.max(earliest ?? dayStart, dayStart);
-      if ((focused ? focusStart : focus.at - HALF_HOUR) <= from) return onLeaveStart();
+      if ((focused ? focusStart : focus.at - HALF_HOUR) <= from)
+        return onLeaveStart();
     }
     const programmes = focusChannel && schedules.get(focusChannel.Id!);
     if (!programmes?.length || !focused) {
@@ -328,7 +344,17 @@ export function Guide({
     );
   }
 
-  const nowX = now >= dayStart && now < dayEnd ? xOf(now, dayStart) : null;
+  // The same element while nothing in it changes, so the ruler draws again only when it must.
+  const today = midnightOf(now);
+  const shownCorner = React.useMemo(
+    () => corner ?? <Corner dayStart={dayStart} now={today} />,
+    [corner, dayStart, today]
+  );
+  // Hidden once scrolled under the channels, which no longer draw over it.
+  const nowX =
+    now >= dayStart && now < dayEnd && xOf(now, dayStart) >= view.left
+      ? xOf(now, dayStart)
+      : null;
   return (
     <div
       ref={scroller}
@@ -342,7 +368,8 @@ export function Guide({
       aria-rowcount={total}
       // One surface with the sticky channels and times that hide what scrolls under them.
       className={cn(
-        'relative overflow-auto overscroll-contain rounded-xl bg-[--background] [scrollbar-width:thin]',
+        // Strict containment keeps a move's relayout inside the guide, which matters on a TV box.
+        'relative overflow-auto overscroll-contain rounded-xl bg-[--background] [contain:strict] [scrollbar-width:thin]',
         className
       )}
       onKeyDown={onKeyDown}
@@ -366,7 +393,7 @@ export function Guide({
           dayStart={dayStart}
           left={left}
           right={right}
-          corner={corner ?? <Corner dayStart={dayStart} now={now} />}
+          corner={shownCorner}
           nowX={nowX}
           now={now}
         />
@@ -388,20 +415,59 @@ export function Guide({
   );
 }
 
+/** A title's room from its cell's start, and the room it leaves at the cell's end. */
+const TITLE_INSET = 12;
+const TITLE_END = 48;
+
+/**
+ * Moves the title of each programme that began before the left edge along to
+ * stay beside the channels, until its end leaves no room. Only those cells
+ * change: a variable on the guide restyled every cell on every scroll, which
+ * a TV box feels.
+ */
+function stickTitles(scroller: HTMLElement, stuck: Set<HTMLElement>) {
+  const edge = scroller.scrollLeft;
+  const now = new Set<HTMLElement>();
+  for (const cell of scroller.querySelectorAll<HTMLElement>(
+    '[data-ui=guide-cell]'
+  )) {
+    const x = Number(cell.dataset.x);
+    const w = Number(cell.dataset.w);
+    if (!(x < edge && x + w > edge)) continue;
+    const text = cell.querySelector<HTMLElement>('[data-name=text]');
+    if (!text) continue;
+    const inset = Math.max(
+      TITLE_INSET,
+      Math.min(edge - x + TITLE_INSET, w - TITLE_END)
+    );
+    text.style.paddingInlineStart = `${inset}px`;
+    now.add(text);
+  }
+  for (const text of stuck)
+    if (!now.has(text)) text.style.paddingInlineStart = '';
+  stuck.clear();
+  for (const text of now) stuck.add(text);
+}
+
+const midnightOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+
 /** The day over the channels, as the Apple TV app's guide has it: "Today · Sun 13 Dec". */
 function Corner({ dayStart, now }: { dayStart: number; now: number }) {
   const today = new Date(now).setHours(0, 0, 0, 0);
   const offset = Math.round((dayStart - today) / DAY);
-  const date = new Date(dayStart).toLocaleDateString(undefined, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  });
-  const name = Math.abs(offset) <= 1 ? `${dayName(offset, dayStart)} · ${date}` : date;
+  const date = dateFormat(SHORT_DAY).format(dayStart);
+  const name =
+    Math.abs(offset) <= 1 ? `${dayName(offset, dayStart)} · ${date}` : date;
   return (
     <span className="truncate ps-3 text-[13px] text-white/70">{name}</span>
   );
 }
+
+const SHORT_DAY: Intl.DateTimeFormatOptions = {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+};
 
 /** Room either side of the now pill, where the half hours it would cover step aside. */
 const PILL_ROOM = 40;
@@ -428,8 +494,14 @@ const Ruler = React.memo(function Ruler({
     const x = xOf(at, dayStart);
     if (x + xOf(dayStart + HALF_HOUR, dayStart) < left || x > right) continue;
     // A label runs right from its half hour; the pill sits either side of now.
-    if (nowX !== null && x < nowX + PILL_ROOM && x + LABEL_WIDTH > nowX - PILL_ROOM) continue;
-    const midnight = new Date(at).getHours() === 0 && new Date(at).getMinutes() === 0;
+    if (
+      nowX !== null &&
+      x < nowX + PILL_ROOM &&
+      x + LABEL_WIDTH > nowX - PILL_ROOM
+    )
+      continue;
+    const midnight =
+      new Date(at).getHours() === 0 && new Date(at).getMinutes() === 0;
     marks.push(
       <span
         key={at}
@@ -439,11 +511,7 @@ const Ruler = React.memo(function Ruler({
         {clockTime(at)}
         {midnight && (
           <span className="text-white/45">
-            {new Date(at).toLocaleDateString(undefined, {
-              weekday: 'short',
-              day: 'numeric',
-              month: 'short',
-            })}
+            {dateFormat(SHORT_DAY).format(at)}
           </span>
         )}
       </span>
@@ -545,13 +613,18 @@ const GuideRow = React.memo(function GuideRow({
           {
             left: CHANNEL_COLUMN + x,
             width: Math.max(0, w - 8),
-            '--x': `${x}px`,
-            '--w': `${w}px`,
           } as React.CSSProperties
         }
+        data-x={x}
+        data-w={w}
       >
         <div data-name="text" className="pe-3">
-          <p className={cn('truncate text-[15px]', focused ? 'font-semibold' : 'font-medium')}>
+          <p
+            className={cn(
+              'truncate text-[15px]',
+              focused ? 'font-semibold' : 'font-medium'
+            )}
+          >
             {p.Name}
           </p>
           {match ? (
@@ -598,7 +671,8 @@ const GuideRow = React.memo(function GuideRow({
       role="row"
       data-ui="guide-row"
       data-playing={playing || undefined}
-      className="absolute inset-x-0"
+      // Its own stacking context, so a move repaints the rows it changed and reuses the rest.
+      className="absolute inset-x-0 z-0"
       style={{ top: RULER + index * ROW, height: ROW }}
     >
       <div
@@ -660,10 +734,10 @@ const GuideRow = React.memo(function GuideRow({
             {
               left: CHANNEL_COLUMN,
               width: xOf(dayEnd, dayStart) - 8,
-              '--x': '0px',
-              '--w': `${xOf(dayEnd, dayStart)}px`,
             } as React.CSSProperties
           }
+          data-x={0}
+          data-w={xOf(dayEnd, dayStart)}
         >
           <span data-name="text" className="truncate">
             {t`No programme information`}

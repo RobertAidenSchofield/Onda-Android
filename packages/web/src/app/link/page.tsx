@@ -39,6 +39,7 @@ import { Cover } from '@/features/player/cover';
 import { PlayerFailure } from '@/features/player/failure';
 import { MiniPlayer } from '@/features/player/mini-player';
 import { hasMultiView, openMultiView } from '@/features/live-tv/multi-view';
+import { linkZap } from '@/features/live-tv/link-zap';
 import {
   pageEngines,
   PlayerSurface,
@@ -104,6 +105,8 @@ export function LinkPage({
     if (link.kind === 'url' || link.kind === 'file')
       return (
         <LinkPlayer
+          // A channel change is a new link: its player starts afresh.
+          key={link.kind === 'url' ? link.url : link.path}
           name={link.name}
           url={link.kind === 'url' ? link.url : link.path}
           startMs={live ? 0 : startMs}
@@ -478,6 +481,7 @@ function PlayedLink({
               player={controls}
               onBack={view.back}
               onMinimise={view.minimise}
+              zap={linkZap(url, live)}
               onMultiView={
                 live && hasMultiView()
                   ? () => openMultiView({ playing: { url, name }, close: view.stop })

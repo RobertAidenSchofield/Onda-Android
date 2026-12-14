@@ -38,6 +38,7 @@ import {
 import { ChaptersSheet } from './chapters';
 import { EpisodesSheet } from './episodes';
 import { NumberEntry, useNumberEntry } from '@/features/live-tv/channel-number';
+import type { LinkZap } from '@/features/live-tv/link-zap';
 import { ChannelsSheet, LiveBar, useBehindLive, useLiveChannel } from './live';
 import { PlaylistSheet } from '@/features/playlists/playlists';
 import {
@@ -105,6 +106,7 @@ export function PlayerControls({
   quality,
   live = false,
   onMultiView,
+  zap,
   showAtOpen = false,
 }: {
   item: BaseItemDto;
@@ -129,6 +131,8 @@ export function PlayerControls({
   live?: boolean;
   /** A live channel: Multi-View with it in the first view. */
   onMultiView?: () => void;
+  /** An IPTV channel's changing of channel, where no server's lineup has it. */
+  zap?: LinkZap;
   showAtOpen?: boolean;
 }) {
   const { state } = player;
@@ -211,7 +215,10 @@ export function PlayerControls({
   const [flash, showFlash] = useToggleFlash();
   const [seekFlash, showSeekFlash] = useSeekFlash();
   const [notice, showNotice] = useNotice();
-  const numbers = useNumberEntry(channel?.toNumber, showNotice);
+  const numbers = useNumberEntry(
+    channel?.step ? channel.toNumber : (zap?.toNumber ?? channel?.toNumber),
+    showNotice
+  );
   const syncOutcome = player.autoSync?.outcome;
   React.useEffect(() => {
     const text = syncOutcome && syncNotice(syncOutcome);
@@ -377,7 +384,10 @@ export function PlayerControls({
     onNext,
     skipSegment: skipping?.skip,
     speedUp: speed.start,
-    zap: channel && { step: channel.step, type: numbers.type },
+    zap:
+      channel || zap
+        ? { step: channel?.step ?? zap?.step, type: numbers.type }
+        : undefined,
   });
 
   const fade =
@@ -387,7 +397,7 @@ export function PlayerControls({
   const isEpisode = item.Type === 'Episode';
   const listsEpisodes = isEpisode && !!item.SeriesId && !!onEpisode;
   const listsChapters = (player.chapters?.length ?? 0) > 1;
-  const step = channel?.step;
+  const step = channel?.step ?? zap?.step;
   const stepping =
     steps ?? (isEpisode ? 'episode' : step ? 'channel' : undefined);
   const stepLabels = {

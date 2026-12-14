@@ -55,6 +55,24 @@ class PlayerChannel(
 ) : Engine.Listener {
     private val main = Handler(Looper.getMainLooper())
     private var state = PlayerState()
+        set(value) {
+            field = value
+            val now = value.paused == false && value.idle != true
+            if (now != playing) {
+                playing = now
+                onPlaying?.invoke(now)
+            }
+        }
+
+    /**
+     * The engine plays, whether or not the page named what: a live channel or a
+     * link has no item for the media session, which then reads as stopped.
+     */
+    var playing = false
+        private set
+
+    /** Called on the main thread as [playing] changes. */
+    var onPlaying: ((Boolean) -> Unit)? = null
     private var tracks = emptyList<PlayerTrack>()
     private var chapters = emptyList<PlayerChapter>()
     private var heldPosition: PlayerState? = null
